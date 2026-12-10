@@ -106,6 +106,40 @@ const INTERFACES = {
             <property name="Events" type="s" access="read"/>`),
         properties: {Events: 'events'},
     },
+    google: {
+        xml: node('Google1', `
+            <method name="StartAuthentication"><arg name="client_id" type="s" direction="in"/><arg name="attempt_id" type="s" direction="out"/></method>
+            <method name="GetAuthenticationStatus"><arg name="attempt_id" type="s" direction="in"/><arg name="status" type="s" direction="out"/></method>
+            <method name="CancelAuthentication"><arg name="attempt_id" type="s" direction="in"/></method>
+            <method name="RefreshCredentials"><arg name="account_id" type="s" direction="in"/></method>
+            <method name="RefreshCalendars"/>
+            <method name="DisconnectAccount"><arg name="account_id" type="s" direction="in"/></method>
+            <method name="Disconnect"><arg name="account_id" type="s" direction="in"/></method>
+            <method name="RefreshTasks"/>
+            <method name="SetTaskListSelected"><arg name="account_id" type="s" direction="in"/><arg name="list_id" type="s" direction="in"/><arg name="selected" type="b" direction="in"/></method>
+            <method name="CreateTask"><arg name="account_id" type="s" direction="in"/><arg name="list_id" type="s" direction="in"/><arg name="title" type="s" direction="in"/><arg name="notes" type="s" direction="in"/><arg name="due_date" type="s" direction="in"/><arg name="task_id" type="s" direction="out"/></method>
+            <method name="UpdateTask"><arg name="account_id" type="s" direction="in"/><arg name="list_id" type="s" direction="in"/><arg name="task_id" type="s" direction="in"/><arg name="etag" type="s" direction="in"/><arg name="title" type="s" direction="in"/><arg name="notes" type="s" direction="in"/><arg name="due_date" type="s" direction="in"/></method>
+            <method name="SetTaskCompleted"><arg name="account_id" type="s" direction="in"/><arg name="list_id" type="s" direction="in"/><arg name="task_id" type="s" direction="in"/><arg name="etag" type="s" direction="in"/><arg name="completed" type="b" direction="in"/></method>
+            <method name="DeleteTask"><arg name="account_id" type="s" direction="in"/><arg name="list_id" type="s" direction="in"/><arg name="task_id" type="s" direction="in"/><arg name="etag" type="s" direction="in"/></method>
+            <signal name="Changed"><arg name="section" type="s"/></signal>
+            <signal name="AuthenticationChanged"><arg name="attempt_id" type="s"/><arg name="status_json" type="s"/></signal>
+            <property name="Accounts" type="s" access="read"/>
+            <property name="Calendars" type="s" access="read"/>
+            <property name="Events" type="s" access="read"/>
+            <property name="TaskLists" type="s" access="read"/>
+            <property name="Tasks" type="s" access="read"/>
+            <property name="SyncStatus" type="s" access="read"/>
+            <property name="TaskSyncStatus" type="s" access="read"/>`),
+        properties: {
+            Accounts: 'googleAccounts',
+            Calendars: 'googleCalendars',
+            Events: 'googleEvents',
+            TaskLists: 'googleTaskLists',
+            Tasks: 'googleTasks',
+            SyncStatus: 'googleSyncStatus',
+            TaskSyncStatus: 'googleTaskSyncStatus',
+        },
+    },
     system: {
         xml: node('System1', `
             <signal name="Event"><arg name="event" type="s"/></signal>

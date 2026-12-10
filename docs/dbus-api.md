@@ -129,6 +129,44 @@ most 256 events). Without EDS (not installed, masked or not answering within
 five seconds) it is `""`; empty or over-long ids are refused with
 `InvalidArgs`.
 
+## io.github.zickrian.isle.Google1
+
+Google-specific cached data is kept independently in
+`~/.local/share/isle/google.json`; Isle's own calendar and todo files are not
+used for it. OAuth credentials are stored in the Linux Secret Service and are
+never part of this file, a D-Bus response or a signal. Calendar events are
+incrementally synchronized and cached separately from Isle's own events.
+
+| Member | Signature | |
+|---|---|---|
+| `StartAuthentication(s client_id) → s attempt_id` | | Opens the system browser for Google's installed-app Authorization Code flow with PKCE S256 and a localhost callback. The client ID is public; no client secret is accepted. Calendar-list read-only, Calendar events and Google Tasks scopes are requested. One authentication attempt can run at a time. |
+| `GetAuthenticationStatus(s attempt_id) → s` | | JSON `{attempt_id, state, message, account_id}`; state is `pending`, `connected`, `cancelled` or `failed`. Never includes OAuth credentials. |
+| `CancelAuthentication(s attempt_id)` | | Cancels a pending browser authorization. |
+| `RefreshCredentials(s account_id)` | | Refreshes an expiring access token in Secret Service. Tokens are never returned over D-Bus; invalid or revoked credentials require connecting the account again. |
+| `RefreshCalendars()` | | Starts background synchronization for connected accounts and returns without waiting for network requests. Pagination and incremental sync tokens are handled by the daemon; an expired token (HTTP 410) triggers a full sync. |
+| `RefreshTasks()` | | Starts background synchronization for connected accounts and returns immediately. Google Tasks has no sync-token API; the daemon polls with `updatedMin`, overlaps the watermark, and performs a full reconciliation daily. |
+| `SetTaskListSelected(s account_id, s list_id, b selected)` | | Includes or excludes that account's task list in the Google Tasks view. Unselected lists retain their cached tasks. |
+| `CreateTask(s account_id, s list_id, s title, s notes, s due_date) → s task_id` | | Creates and caches a Google task. `due_date` is empty or `YYYY-MM-DD`; Google Tasks does not support due times. |
+| `UpdateTask(s account_id, s list_id, s task_id, s etag, s title, s notes, s due_date)` | | Updates a cached task only after checking its ETag against Google; stale edits fail with a conflict instead of overwriting newer remote data. |
+| `SetTaskCompleted(s account_id, s list_id, s task_id, s etag, b completed)` | | Completes or reopens a task, guarded by its cached ETag. |
+| `DeleteTask(s account_id, s list_id, s task_id, s etag)` | | Deletes a task only after checking its ETag against Google. |
+| `DisconnectAccount(s account_id)` | | Revokes the refresh token where possible, removes only that account's Secret Service credential, and marks it disconnected without deleting cached data or sync checkpoints. Failures are reported even when local disconnection has succeeded. |
+| `Disconnect(s account_id)` | | Compatibility alias for `DisconnectAccount`. |
+| `Accounts` | `s` | JSON array of `{id, email, connected}`. Internal sync checkpoints are not published. |
+| `Calendars` | `s` | JSON array of cached calendars, including account ID, calendar ID, title, selection state, colors and metadata. |
+| `Events` | `s` | JSON array of cached Google events, including account, calendar and event IDs, title, description, location, start/end, all-day status, recurrence metadata, ETag and update time. |
+| `TaskLists` | `s` | JSON array of cached Google task lists, including account and list IDs and whether each list is selected. |
+| `Tasks` | `s` | JSON array of cached Google tasks, including account and task-list IDs, title, notes, date-only due date, completion/hidden status, ETag and update time. These remain separate from Isle's local todo data and survive account disconnection. |
+| `SyncStatus` | `s` | JSON array of per-account Calendar sync status, last success, calendar count and a user-safe error message. |
+| `TaskSyncStatus` | `s` | JSON array of per-account Tasks sync status, last success, synchronized list count and a user-safe error message. |
+| `Changed(s section)` | signal | A cached section or status changed (`accounts`, `calendars`, `events`, `sync_status`, `task_lists`, `tasks` or `task_sync_status`). |
+| `AuthenticationChanged(s attempt_id, s status_json)` | signal | Reports authentication progress using the same public status fields as `GetAuthenticationStatus`; contains no credentials. |
+
+Events from a calendar selected in Google Calendar are shown alongside GNOME's
+desktop-calendar events. Isle suppresses duplicate occurrences when the
+calendar UID and event UID/iCalendar UID match, without disabling EDS. Cached
+Google events remain available offline and after disconnecting an account.
+
 ## io.github.zickrian.isle.Shelf1
 
 | Member | Signature | |

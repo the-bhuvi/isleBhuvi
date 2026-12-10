@@ -9,6 +9,18 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "isle-shelf"
+path = "src/main.rs"
+
+[[bin]]
+name = "isle-shelf-bhuvi"
+path = "src/main.rs"
+required-features = ["bhuvi"]
+
+[features]
+bhuvi = []
+
 [dependencies]
 env_logger.workspace = true
 gdk4-x11.workspace = true

@@ -274,7 +274,9 @@ fn frame(
 
 /// Whether `file` sits right in isled's shelf folder: a copy the shelf keeps (and deletes) itself.
 fn is_shelf_copy(file: &gio::File) -> bool {
-    let own = glib::user_data_dir().join("isle").join("shelf");
+    let own = glib::user_data_dir()
+        .join(crate::DATA_DIR_NAME)
+        .join("shelf");
     file.path()
         .and_then(|path| path.parent().map(Path::to_path_buf))
         .is_some_and(|parent| parent == own)

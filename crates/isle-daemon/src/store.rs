@@ -244,18 +244,23 @@ fn corrupt_backup(path: &Path) -> PathBuf {
         .unwrap_or_else(|| path.with_extension(format!("json.corrupt.{MAX_CORRUPT}")))
 }
 
-/// Isle's data folder, `~/.local/share/isle` by default.
+#[cfg(feature = "bhuvi")]
+const DATA_DIR_NAME: &str = "isle-bhuvi";
+#[cfg(not(feature = "bhuvi"))]
+const DATA_DIR_NAME: &str = "isle";
+
+/// This instance's private data folder.
 pub fn data_dir() -> PathBuf {
     dirs::data_dir()
         .unwrap_or_else(std::env::temp_dir)
-        .join("isle")
+        .join(DATA_DIR_NAME)
 }
 
-/// Isle's cache folder (`~/.cache/isle`), for what can be fetched again.
+/// This instance's cache folder, for what can be fetched again.
 pub fn cache_dir() -> PathBuf {
     dirs::cache_dir()
         .unwrap_or_else(std::env::temp_dir)
-        .join("isle")
+        .join(DATA_DIR_NAME)
 }
 
 /// Songs whose cover and lyrics stay cached.
@@ -286,6 +291,17 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
+
+    #[test]
+    fn storage_roots_are_scoped_to_this_distribution() {
+        #[cfg(feature = "bhuvi")]
+        let expected = "isle-bhuvi";
+        #[cfg(not(feature = "bhuvi"))]
+        let expected = "isle";
+
+        assert_eq!(data_dir().file_name().unwrap(), expected);
+        assert_eq!(cache_dir().file_name().unwrap(), expected);
+    }
 
     #[test]
     fn keeps_only_the_newest_files() {

@@ -14,7 +14,13 @@ use serde::Deserialize;
 
 use crate::{service, tile, x11};
 
+#[cfg(feature = "bhuvi")]
+const DAEMON: &str = "dev.bhuvi.IsleBhuvi.Daemon";
+#[cfg(not(feature = "bhuvi"))]
 const DAEMON: &str = "io.github.zickrian.isle.Daemon";
+#[cfg(feature = "bhuvi")]
+const DAEMON_PATH: &str = "/dev/bhuvi/IsleBhuvi/Daemon";
+#[cfg(not(feature = "bhuvi"))]
 const DAEMON_PATH: &str = "/io/github/zickrian/isle/Daemon";
 const SHELF_INTERFACE: &str = "io.github.zickrian.isle.Shelf1";
 /// The island's own shelf icon, so the empty shelf looks the same in both, whatever the icon theme.

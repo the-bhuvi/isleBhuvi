@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {REMINDER_LATE_MS, occurrenceKey, parseReminderId, spanOf, standsInFor} from '../../gnome-extension/src/calendarRules.js';
+import {REMINDER_LATE_MS, matchesDesktopCalendarEvent, occurrenceKey, parseReminderId, spanOf, standsInFor} from '../../gnome-extension/src/calendarRules.js';
 
 const MINUTE = 60 * 1000;
 const NOW = new Date(2026, 9, 28, 8, 45).getTime();
@@ -30,6 +30,33 @@ test('the span asked for holds every range given', () => {
     assert.deepEqual(spanOf([grid, next]), [grid[0], next[1]]);
     // The same span again for the same ranges, so GNOME's source sees no change.
     assert.equal(spanOf([grid, isle])[0].getTime(), spanOf([grid, isle])[0].getTime());
+});
+
+test('Google events are deduplicated against EDS by UID and occurrence time only', () => {
+    const desktop = event(at(9, 0), {uid: 'meeting@example.com', rid: '20261028T090000'});
+    const google = {
+        id: 'resource-id',
+        ical_uid: 'meeting@example.com',
+        start: at(9, 0).toISOString(),
+        all_day: false,
+    };
+    assert.equal(matchesDesktopCalendarEvent(google, desktop), true);
+    assert.equal(matchesDesktopCalendarEvent({...google, id: 'meeting@example.com', ical_uid: null}, desktop), true);
+    assert.equal(matchesDesktopCalendarEvent({...google, start: at(10, 0).toISOString()}, desktop), false);
+    assert.equal(matchesDesktopCalendarEvent({...google, ical_uid: 'another-meeting'}, desktop), false);
+    assert.equal(matchesDesktopCalendarEvent({...google, ical_uid: null}, desktop), false);
+});
+
+test('all-day Google events compare using the local calendar date', () => {
+    const day = new Date(2026, 9, 28);
+    const desktop = event(day, {uid: 'holiday@example.com', allDay: true});
+    const google = {
+        id: 'resource-id',
+        ical_uid: 'holiday@example.com',
+        start: '2026-10-28',
+        all_day: true,
+    };
+    assert.equal(matchesDesktopCalendarEvent(google, desktop), true);
 });
 
 test('Evolution\'s reminder id is read with or without its recurrence', () => {

@@ -1,0 +1,20 @@
+[Unit]
+Description=Isle Bhuvi background service
+Documentation=file://%h/.local/share/doc/isle-bhuvi/README.md
+PartOf=graphical-session.target
+After=graphical-session.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=dbus
+BusName=dev.bhuvi.IsleBhuvi.Daemon
+ExecStart=@BINDIR@/isled-bhuvi
+Restart=on-failure
+RestartSec=2
+RestartSteps=8
+RestartMaxDelaySec=60
+Environment=MALLOC_ARENA_MAX=2
+TimerSlackNSec=50ms
+
+[Install]
+WantedBy=graphical-session.target

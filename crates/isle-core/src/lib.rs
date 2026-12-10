@@ -9,6 +9,7 @@ pub mod app_usage;
 pub mod battery;
 pub mod calendar;
 pub mod clipboard;
+pub mod google;
 pub mod lrc;
 pub mod pomodoro;
 pub mod release;

@@ -19,6 +19,9 @@ use tokio::process::{ChildStdin, ChildStdout, Command};
 use super::child::{self, Group};
 use crate::store::{data_dir, write_private};
 
+#[cfg(feature = "bhuvi")]
+const NATIVE: &str = "isle-bhuvi-whisper";
+#[cfg(not(feature = "bhuvi"))]
 const NATIVE: &str = "isle-whisper";
 /// Set, the user picked the GPUs (by their Vulkan numbers) the helper may use.
 const PINNED: &str = "GGML_VK_VISIBLE_DEVICES";
@@ -44,6 +47,11 @@ fn native() -> Option<PathBuf> {
 
 /// Where `isle-setup-voice` puts the speech models.
 fn models_dir() -> PathBuf {
+    #[cfg(feature = "bhuvi")]
+    {
+        return data_dir().join(MODELS_DIR);
+    }
+    #[cfg(not(feature = "bhuvi"))]
     dirs::data_dir().unwrap_or_default().join(MODELS_DIR)
 }
 
@@ -170,10 +178,13 @@ impl Whisper {
         if cpu {
             command.arg("--cpu");
         }
+        #[cfg(feature = "bhuvi")]
+        command.env("XDG_DATA_HOME", data_dir());
         command
             .args(["--model", model, "--language", language])
             // Half the cores at most: transcribing never takes the whole computer.
             .env("ISLE_WHISPER_THREADS", threads().to_string())
+            // The shared helper reads its models under XDG_DATA_HOME/isle/models.
             // isled's own allocator limit would slow its threads down.
             .env_remove("MALLOC_ARENA_MAX")
             .stdin(Stdio::piped())
@@ -182,7 +193,7 @@ impl Whisper {
         let mut child = child::spawn(&mut command).context("could not start speech recognition")?;
         let stdin = child.stdin.take().expect("piped stdin");
         let lines = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
-        // A private folder: the session's runtime directory, else Isle's own data folder.
+        // A private folder: the session's runtime directory, else this instance's data folder.
         let audio = dirs::runtime_dir()
             .unwrap_or_else(data_dir)
             .join(format!("isle-voice-{}.pcm", std::process::id()));

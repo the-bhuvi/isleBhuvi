@@ -12,15 +12,25 @@ publish.workspace = true
 name = "isled"
 path = "src/main.rs"
 
+[[bin]]
+name = "isled-bhuvi"
+path = "src/main.rs"
+required-features = ["bhuvi"]
+
+[features]
+bhuvi = []
+
 [dependencies]
 isle-assistant.workspace = true
 isle-core.workspace = true
 
 anyhow.workspace = true
+base64 = "0.22"
 dirs.workspace = true
 env_logger.workspace = true
 futures-util.workspace = true
 httparse.workspace = true
+oo7 = "=0.5.0"
 jiff.workspace = true
 image.workspace = true
 inotify.workspace = true
@@ -28,6 +38,7 @@ libc.workspace = true
 log.workspace = true
 md5.workspace = true
 qrcode.workspace = true
+ring = "0.17"
 serde.workspace = true
 # Keeps the keys of Claude Code's settings.json in their order when its hooks are changed.
 serde_json = { workspace = true, features = ["preserve_order"] }
@@ -35,6 +46,8 @@ subtle.workspace = true
 tokio.workspace = true
 toml_edit.workspace = true
 ureq.workspace = true
+url = "2"
+zeroize = "1"
 zbus.workspace = true
 
 [dev-dependencies]

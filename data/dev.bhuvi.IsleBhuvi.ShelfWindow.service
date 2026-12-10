@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=dev.bhuvi.IsleBhuvi.ShelfWindow
+Exec=@BINDIR@/isle-shelf-bhuvi
