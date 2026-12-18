@@ -61,6 +61,22 @@ export function alarmsDone(event, phase, now) {
     return done;
 }
 
+/** Whether a cached Google event is the same occurrence GNOME already loaded from an EDS calendar. */
+export function matchesDesktopCalendarEvent(google, desktop) {
+    const [, uid] = String(desktop.id ?? '').split('\n');
+    if (!uid || (uid !== google.id && uid !== google.ical_uid))
+        return false;
+    let start;
+    if (google.all_day) {
+        const [year, month, day] = google.start.split('-').map(Number);
+        start = new Date(year, month - 1, day);
+    } else {
+        start = new Date(google.start);
+    }
+    const desktopStart = desktop.start ?? desktop.date;
+    return Number.isFinite(start.getTime()) && start.getTime() === desktopStart.getTime();
+}
+
 /** A calendar reminder's id ("calendar\nevent\n[recurrence\n]alarm time": Evolution's, or since GNOME 51 the shell's)
  * as {calendar, uid, rid, alarmMs}; `rid` is null for a reminder of the whole event, `alarmMs` null when unknown. */
 export function parseReminderId(id) {

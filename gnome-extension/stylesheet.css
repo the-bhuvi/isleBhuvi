@@ -1350,7 +1350,6 @@
 .isle-home-caption { height: 24px; spacing: 6px; }
 .isle-home-caption-icon { margin-top: 1px; }
 .isle-home-caption-label { font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, 0.68); }
-/* What waits: unseen notifications on a red pill, open reminders in the Reminders page's orange. */
 .isle-home-count { font-size: 12px; font-weight: 700; font-feature-settings: "tnum"; }
 .isle-home-count-news { padding: 0 6px; border-radius: 99px; color: #ffffff; background-color: #ff453a; }
 .isle-home-count-reminders { color: #ff9f0a; }
@@ -1687,6 +1686,28 @@
 #isleIsland.isle-translucent .isle-home-row-figure.critical { color: #ff968d; }
 #isleIsland.isle-translucent .isle-home-count-reminders { color: #ffb340; }
 #isleIsland.isle-glass-dark .isle-device-tile { background-color: rgba(255, 255, 255, 0.1); }
+/* Home's cards: a second, lighter layer of the same glass (no blur of their own), with a 1 px hairline inside. */
+#isleIsland.isle-translucent .isle-home-card {
+  padding: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.08);
+}
+#isleIsland.isle-translucent .isle-home-card:hover { background-color: rgba(255, 255, 255, 0.12); }
+#isleIsland.isle-translucent .isle-home-card-music { padding: 0; }
+/* Its words 10 px in, as on every card: 9 inside the hairline. */
+#isleIsland.isle-translucent .isle-home-music-player { padding: 9px 9px 7px 9px; }
+#isleIsland.isle-translucent .isle-home-card-calendar { padding: 9px 9px 6px; }
+#isleIsland.isle-translucent .isle-home-music .isle-time { color: rgba(255, 255, 255, 0.88); }
+#isleIsland.isle-glass-dark .isle-home-card { background-color: rgba(255, 255, 255, 0.1); }
+#isleIsland.isle-glass-dark .isle-home-card:hover { background-color: rgba(255, 255, 255, 0.15); }
+#isleIsland.isle-translucent .isle-home-caption-label,
+#isleIsland.isle-translucent .isle-home-quiet,
+#isleIsland.isle-translucent .isle-home-row-detail,
+#isleIsland.isle-translucent .isle-home-more,
+#isleIsland.isle-translucent .isle-home-timer-label { color: rgba(255, 255, 255, 0.7); }
+#isleIsland.isle-translucent .isle-home-row-figure { color: rgba(255, 255, 255, 0.83); }
+#isleIsland.isle-translucent .isle-home-row-figure.critical { color: #ff968d; }
+#isleIsland.isle-translucent .isle-home-count-reminders { color: #ffb340; }
 #isleIsland.isle-translucent .isle-segment:focus { color: #ffffff; }
 
 /* Icon buttons: no fill until the pointer is on them (first: the buttons below have their own). */

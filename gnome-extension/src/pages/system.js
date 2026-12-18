@@ -81,6 +81,10 @@ class Meter extends St.Widget {
         this._fill.add_style_class_name(load);
     }
 
+    get value() {
+        return this._level;
+    }
+
     vfunc_allocate(box) {
         this.set_allocation(box);
         const [width, height] = box.get_size();
@@ -466,6 +470,31 @@ export const SystemPage = GObject.registerClass({
         super.hidden = hidden;
         if (!this._destroyed)
             this._syncCollection();
+    }
+
+    /** Home page reading for `name` ('cpu' or 'memory'): {share, text}. */
+    reading(name) {
+        const row = this._rows?.[name];
+        if (!this._flags?.[name] || !row)
+            return null;
+        return {share: row.live ? (row._meter?.value ?? 0) : 0, text: row._value?.text ?? '—'};
+    }
+
+    /** Home page is showing this page: keep its meters fresh. */
+    get homeShown() {
+        return this._homeShown;
+    }
+
+    set homeShown(value) {
+        const shown = Boolean(value);
+        if (shown === Boolean(this._homeShown))
+            return;
+        this._homeShown = shown;
+        if (shown) {
+            this._ensureBuilt();
+            this._readSettings();
+        }
+        this._syncCollection();
     }
 
     onActivate() {

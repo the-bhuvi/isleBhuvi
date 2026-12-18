@@ -57,7 +57,7 @@ const css = ([r, g, b], alpha = 1) => `rgba(${Math.round(r * 255)}, ${Math.round
 const LOGOS = {claude: 'isle-claude', codex: 'isle-openai', grok: 'isle-grok', agy: 'isle-agy',
     opencode: 'isle-opencode', qwen: 'isle-qwen'};
 
-/** The provider's logo, or a dot of its colour for one without (Home's card shows them too). */
+/** The provider's logo, or a dot of its colour for one without. */
 export function mark(id, size = 18) {
     if (LOGOS[own(id)])
         return new St.Icon({gicon: icon(LOGOS[own(id)]), icon_size: iconSize(size), style_class: 'isle-usage-logo', y_align: Clutter.ActorAlign.CENTER});
@@ -180,6 +180,27 @@ class UsagePage extends Page {
     /** Only with a provider found (Claude Code or Codex signed in) and usage turned on. */
     get available() {
         return this._providers().length > 0;
+    }
+
+    /** Simplified provider summaries for the Home page card. */
+    get summary() {
+        return this._providers().map(provider => ({
+            id: provider.id,
+            name: provider.name,
+            percent: provider.percent ?? 0,
+            level: provider.level ?? 'normal',
+            share: provider.share ?? 0,
+            accent: ACCENTS[own(provider.id)] ?? FALLBACK,
+        }));
+    }
+
+    /** Home page is showing this page: keep its cards fresh. */
+    get homeShown() {
+        return this._homeShown;
+    }
+
+    set homeShown(value) {
+        this._homeShown = value;
     }
 
     /** The shares at which a bar warns, from Settings. */

@@ -265,6 +265,11 @@
       <default>5</default>
       <summary>Minutes before an event its advance alert shows (0 for the alert at its start only)</summary>
     </key>
+    <key name="google-client-id" type="s">
+      <default>''</default>
+      <summary>Google OAuth Desktop Application client ID</summary>
+      <description>The public client ID from a Google Cloud OAuth Desktop Application. Its client secret is stored separately in GNOME Secret Service.</description>
+    </key>
     <key name="event-calendar" type="s">
       <default>''</default>
       <summary>Where new events go</summary>
@@ -284,6 +289,11 @@
       <default>[]</default>
       <summary>Pages left out of the island</summary>
       <description>Names of the open island’s pages that have no tab: home, music, notifications, focus, reminders, shelf, calendar. The Apps, Devices, Usage and System pages have their own switches (app-usage, devices-page, usage-enabled, system-enabled).</description>
+    </key>
+    <key name="home-cards" type="as">
+      <default>['music', 'notifications', 'focus', 'reminders', 'calendar']</default>
+      <summary>Cards shown on the Home page</summary>
+      <description>Page names, in tab order: music, notifications, focus, reminders, calendar, apps, devices, usage, system. Cards that don't fit on a row go to another row; cards that don't fit at all are left out. Off until turned on in Settings → Pages → Home.</description>
     </key>
     <key name="page-order" type="as">
       <default>[]</default>

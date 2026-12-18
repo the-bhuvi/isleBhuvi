@@ -28,6 +28,32 @@ const UNCOVER_FADE = 24;
 const PROGRESS_REFRESH_MS = 250;
 /** The music bars' opacity while the song is paused, as on the closed island. */
 const PAUSED_BARS_OPACITY = 110;
+/** How much a cover may be enlarged to fill Home's music card (its 256 px copy, see `smallCover`, on the display's
+ * pixels): past it a banner looks soft. */
+const BANNER_ZOOM = 2.25;
+/** The open page's padding above its contents (`.isle-page`): a card is the page's height less it. */
+const PAGE_TOP = 6;
+
+/** A cover's size, read from its file's header: `[width, height]`, or null. */
+const coverSize = memoByFile(path => {
+    const [format, width, height] = GdkPixbuf.Pixbuf.get_file_info(path);
+    return format && width && height ? [width, height] : null;
+});
+
+/** Whether the cover at `path` fills Home's music card (`large` on Settings' Large) cleanly: its copy enlarged at
+ * most BANNER_ZOOM to cover the card (cropped to fill, as Art draws it). A tall or tiny cover would not. */
+function fillsCard(path, large) {
+    const size = path ? coverSize(path) : null;
+    if (!size)
+        return false;
+    const [width, height] = size;
+    // The copy keeps within 256 px a side, never larger than the cover.
+    const fit = Math.min(1, 256 / Math.max(width, height));
+    const {page} = large ? SIZES.large : SIZES.standard;
+    const [, music] = cardWidths('music', large);
+    const scale = uiScale();
+    return Math.max(music * scale / (width * fit), (page - PAGE_TOP) * scale / (height * fit)) <= BANNER_ZOOM;
+}
 
 /** Lays its child out as wide as with the lyrics shown, also while laid out ahead behind the narrower
  * player (see `warmUp`): the lines wrap there once, not again in the first frame they show. */
@@ -661,11 +687,8 @@ export const MediaPage = GObject.registerClass({
         for (const scrubber of this._scrubbers)
             scrubber.value = length > 0 ? position / length : 0;
 
-        // Just after the shown second turns, if that comes before the scrubber's next step: the player's second.
-        if ((this.active || this._homeShown) && Playback.isPlaying(nowPlaying)) {
-            const turn = Playback.msUntilSecondTurns(nowPlaying) ?? Infinity;
-            this.later('progress', Math.min(PROGRESS_REFRESH_MS, Math.ceil(turn) + 2), () => this._tickProgress());
-        }
+        if ((this.active || this._homeShown) && Playback.isPlaying(nowPlaying))
+            this.later('progress', PROGRESS_REFRESH_MS, () => this._tickProgress());
     }
 
     // The Home page's card: the cover as a banner under a thin shade, the small cover with the artist and album, the title

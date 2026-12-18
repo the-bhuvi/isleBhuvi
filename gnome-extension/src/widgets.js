@@ -120,30 +120,72 @@ export function label(text, styleClass, props = {}) {
     return new St.Label({text, style_class: styleClass, y_align: Clutter.ActorAlign.CENTER, ...props});
 }
 
+/** Calls `callback(hovered)` as the pointer comes onto `actor` or leaves it, as St's `hover` would, but
+ * without the :hover restyle of all inside it (for rows with no :hover style). */
+export function onHover(actor, callback) {
+    let hovered = false;
+    const set = value => {
+        if (value === hovered)
+            return;
+        hovered = value;
+        callback(value);
+    };
+    actor.connect('enter-event', () => {
+        set(true);
+        return Clutter.EVENT_PROPAGATE;
+    });
+    actor.connect('leave-event', (_actor, event) => {
+        const related = event.get_related();
+        if (!related || !actor.contains(related))
+            set(false);
+        return Clutter.EVENT_PROPAGATE;
+    });
+    actor.connect('notify::mapped', () => {
+        if (!actor.mapped)
+            set(false);
+    });
+}
+
 /** Its wrapping, ellipsizing label (aligned FILL) no taller than `lines` lines: given that height, Pango ends the last
- * in "…". */
+ * in "…". Never less than its natural: a scrolled list gives its rows their least height, which a box counts as one
+ * line. The label's own layout at the display's scale counts where it wraps, so a wrapped title fits on a scaled
+ * display without a line spare that makes it taller than it needs. */
 export const Lines = GObject.registerClass(
 class Lines extends St.Bin {
     _init(child, lines, props = {}) {
         super._init({child, x_expand: true, ...props});
-        this._lines = lines;
         /** The text as given, and what is shown of it (see `_endAtWord`). */
         this._whole = child.text;
         this._cut = null;
         this._cutSource = null;
+        this._lines = lines;
         this.connect('destroy', () => {
             if (this._cutSource)
                 GLib.source_remove(this._cutSource);
         });
     }
 
+    /** How many lines `words` take at `width` stage px, wrapped as the label wraps them. */
+    _lineCount(words, width) {
+        const text = this.child.clutter_text;
+        // A copy of its own layout: its type and attributes at the display's scale, as the label lays it out (one made
+        // from the font's name at scale 1 could wrap a line that fits only just).
+        const layout = text.get_layout().copy();
+        layout.set_text(words, -1);
+        layout.set_ellipsize(Pango.EllipsizeMode.NONE);
+        layout.set_height(-1);
+        layout.set_wrap(Pango.WrapMode.WORD_CHAR);
+        layout.set_width(Math.floor(width * text.get_resource_scale() * Pango.SCALE));
+        return layout.get_line_count();
+    }
+
     /** As many of its lines as there are, up to `lines`: counted here, as an ellipsizing label measures one
      * (GNOME 50 and later). Never less: a scrolled list gives its rows their least height. One pixel spare. */
     vfunc_get_preferred_height(forWidth) {
         const [line] = super.vfunc_get_preferred_height(forWidth);
-        // Asked with no width (a centring bin on GNOME 51): the label's own.
+        const text = this.child.clutter_text;
         const width = forWidth >= 0 ? forWidth : this.child.get_preferred_width(-1)[1];
-        const height = Math.ceil(line * Math.min(this._lineCount(this.child.text, width), this._lines)) + 1;
+        const height = Math.ceil(line * Math.min(this._lineCount(text.text, width), this._lines)) + 1;
         return [height, height];
     }
 
@@ -786,6 +828,10 @@ class Bar extends St.Widget {
 const BAR_WIDTH = 3;
 
 /** Equaliser bars that dance while music plays. */
+
+/** One bar's width, as the stylesheet's `.isle-bar` has it (CSS px). */
+const BAR_WIDTH = 3;
+
 export const Bars = GObject.registerClass(
 class Bars extends St.BoxLayout {
     /** `height` is the tallest bar, in CSS pixels. */
@@ -1270,6 +1316,7 @@ export const Art = GObject.registerClass({
         this.setPath(this._path);
     }
 
+    /** Shows the cover at `path`, once its small copy is ready (see `smallCover`); until then the last one. */
     setPath(path, keepPrevious = true) {
         const key = coverKey(path);
         if (key === this._key)

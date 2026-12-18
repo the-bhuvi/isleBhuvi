@@ -49,7 +49,7 @@ const Bar = GObject.registerClass(class Bar extends St.Widget {
 // The Apps page: a heading with the period's total and a Today / 7 days / 30 days switch over the list.
 export const AppsPage = GObject.registerClass({
     Signals: {
-        // New totals from isled (see `today`).
+        // The day's totals answered (see `today`).
         'stats-changed': {},
     },
 }, class AppsPage extends Page {
@@ -196,7 +196,7 @@ export const AppsPage = GObject.registerClass({
         };
     }
 
-    /** Today's total (ms) and the app used most, `{id, name, gicon, ms}`, for Home's card; null before isled answered. */
+    /** Today's app usage: {total, top: {gicon, name, ms}}. */
     today() {
         if (!this._stats)
             return null;
@@ -208,8 +208,13 @@ export const AppsPage = GObject.registerClass({
             gicon: shellApp?.get_icon() ?? icon('application-x-executable-symbolic'), ms: most.ms}};
     }
 
-    /** Whether Home shows its card: the totals are asked for as this page asks while open (never both at once). */
-    set homeShown(shown) {
+    /** Home page is showing this page: keep its stats fresh. */
+    get homeShown() {
+        return this._homeShown;
+    }
+
+    set homeShown(value) {
+        const shown = Boolean(value);
         if (shown === Boolean(this._homeShown))
             return;
         this._homeShown = shown;

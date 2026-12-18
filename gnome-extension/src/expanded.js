@@ -4,7 +4,7 @@
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
-import Meta from 'gi://Meta';
+import {registerBhuviClass} from './gtype.js';
 import St from 'gi://St';
 
 import {timerColor} from './compact.js';
@@ -33,7 +33,7 @@ export const BOTTOM_PADDING = 20;
 const HOVER_TAB_MS = 150;
 const HOVER_TAB_AFTER_OPEN_MS = 400;
 
-/** Each page's tab: its icon, and the label shown while it is open (Home's cards are captioned the same). */
+/** Each page's tab: its icon, and the label shown while it is open. */
 export const TABS = {
     call: {icon: 'isle-phone', label: 'Call'},
     home: {icon: 'isle-home', label: 'Home'},
@@ -72,7 +72,7 @@ const WHEEL_REPEAT_MS = 200;
 const GESTURE_GAP_MS = 180;
 
 // Header and pager of the open island; the island itself sizes and tints around it.
-export const ExpandedView = GObject.registerClass({
+export const ExpandedView = registerBhuviClass('IsleBhuviExpandedExpandedView', {
     Signals: {
         'page-changed': {},
         // The page slide finished; the new page is in its final place.
@@ -121,6 +121,12 @@ export const ExpandedView = GObject.registerClass({
         /** See `pageRoom`; until the controller says, no limit. */
         this._pageRoom = Infinity;
         this._notificationsFit = true;
+        /** The room below the header down to the middle of the display (CSS px): Home's further rows of cards go no
+         * lower (see `homeLayout`). */
+        this._pageRoom = Infinity;
+        /** The display the island opens on: its logical width, the island's shoulders there (CSS px) and the room
+         * kept each side; see `room`. */
+        this._room = {monitor: Infinity, shoulder: 0, side: 0};
         /** Set once smooth scrolling is seen; its click-style copies are then dropped. */
         this._smoothScrolling = false;
         this._lastFlip = 0;
@@ -180,15 +186,6 @@ export const ExpandedView = GObject.registerClass({
         }
         // A card's body on Home opens its page.
         this.pageNamed('home')?.connect('open-page', (_home, name) => this.showPage(name));
-        this._settings.connectObject('changed::home-cards', () => this._syncWidth(),
-            'changed::icon-only-tabs', () => {
-                this._iconOnly = this._settings.get_boolean('icon-only-tabs');
-                this._syncWidth();
-            },
-            'changed::capture-button', () => {
-                this._syncCaptureButton();
-                this._syncWidth();
-            }, this);
 
         this._daemonChanged = daemon.connect('changed', (_daemon, key) => {
             if (key === 'nowPlaying' || key === 'pomodoro')
@@ -535,17 +532,24 @@ export const ExpandedView = GObject.registerClass({
         this.syncHeight();
     }
 
+    /** The display the island opens on: `monitor` its logical width, `shoulder` the open island's shoulders there
+     * (CSS px; none for a pill), `side` the logical px kept clear each side for top-bar items. */
+    set room(room) {
+        if (room.monitor === this._room.monitor && room.shoulder === this._room.shoulder && room.side === this._room.side)
+            return;
+        this._room = room;
+        this._syncWidth();
+    }
+
     /** Each page as tall as Size says, the Notifications page taller with Taller page on, by the cards it has; and
      * any page by what it holds open (`extraHeight`). */
     _syncPageHeights() {
         const height = this._large ? LARGE_PAGE_HEIGHT : PAGE_HEIGHT;
         for (const page of this._pages) {
-            if (page.name === 'notifications')
-                page.fitsRows = this._notificationsRoom !== null && this._notificationsFit;
             if (page.name === 'notifications' && this._notificationsRoom !== null) {
                 // Never shorter than the other pages: ending on the last whole card only trims what the taller page grew.
-                page.pageHeight = Math.max(height, page.extraHeight + tallPageHeight(height, this._notificationsRoom, this._large,
-                    this._notificationsFit ? page.cards : Infinity));
+                page.pageHeight = Math.max(height, page.extraHeight + tallPageHeight(height, this._notificationsRoom,
+                    this._large, this._notificationsFit ? page.cards : Infinity));
             } else {
                 page.pageHeight = page.extraHeight + height;
             }
@@ -566,16 +570,21 @@ export const ExpandedView = GObject.registerClass({
         this.emit('height-changed');
     }
 
-    /** The width the island should have (stage px, even): the current page's, and never less than the header needs;
-     * never past the display (see `room`). Home's cards are fitted here, whichever page shows, so it is ready. */
+    /** The width the island should have: the current page's, and never less than the header needs,
+     * never wider than the room the display allows beside top-bar items. */
     get preferredWidth() {
         const header = this._headerWidth();
         const least = Math.max(px(this._large ? LARGE_WIDTH : EXPANDED_WIDTH), header);
         const room = this._fittingRoom(least);
         this._fitHome(header, room);
-        // A page asks for more than the usual width (lyrics, Home's cards, the Calendar's words), never less.
         const wanted = Math.max(this.page.preferredWidth ?? 0, least);
         return Math.min(Math.ceil(wanted / 2) * 2, this._roomWidth(room));
+    }
+
+    /** The widest the island may be in `room` on its display, in stage px (even). */
+    _roomWidth(room = this._room) {
+        const zoom = uiScale() / displayScale();
+        return Math.floor(px(islandRoom({...room, zoom})) / 2) * 2;
     }
 
     /** `room`, beside the top bar's items only where the island still fits there at its `least` (stage px): with a
@@ -587,13 +596,22 @@ export const ExpandedView = GObject.registerClass({
         return this._room;
     }
 
-    /** The display the island opens on: `monitor` its logical width, `shoulder` the open island's shoulders there
-     * (CSS px; none for a pill), `side` the logical px kept clear each side (see `islandRoom`). */
-    set room(room) {
-        if (room.monitor === this._room.monitor && room.shoulder === this._room.shoulder && room.side === this._room.side)
+    /** Has the Home page (if any) lay its cards out for the tabs shown now, beside a header `header` px wide, in
+     * `room` (see `_fittingRoom`). */
+    _fitHome(header, room) {
+        const home = this.pageNamed('home');
+        if (!home || home.hidden)
             return;
-        this._room = room;
-        this._syncWidth();
+        home.fit({
+            pages: this._pages.filter(page => page.available),
+            header: header / uiScale(),
+            monitor: room.monitor,
+            large: this.large,
+            zoom: uiScale() / displayScale(),
+            shoulder: room.shoulder,
+            side: room.side,
+            height: this._pageRoom,
+        });
     }
 
     /** The widest the island may be in `room` on its display, in stage px (even). */

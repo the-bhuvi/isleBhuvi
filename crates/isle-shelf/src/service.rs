@@ -80,6 +80,9 @@ const INTERFACE: &str = r#"
 
 /// The largest scale `SetScale` takes.
 const MAX_SCALE: i32 = 4;
+#[cfg(feature = "bhuvi")]
+const OBJECT_PATH: &str = "/dev/bhuvi/IsleBhuvi/ShelfWindow";
+#[cfg(not(feature = "bhuvi"))]
 const OBJECT_PATH: &str = "/io/github/zickrian/isle/ShelfWindow";
 const INTERFACE_NAME: &str = "io.github.zickrian.isle.ShelfWindow1";
 

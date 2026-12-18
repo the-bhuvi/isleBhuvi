@@ -739,8 +739,10 @@ impl Session {
              - remind {{minutes, text}}: a reminder shown that many minutes from now; cancel_reminder {{id}} \
              cancels one\n\
              - remove_event {{id}}: deletes a calendar event\n\
-             The ids are the [#n] in what Isle knows. To change a to-do, event or reminder, remove it and add the \
-             new one; never leave the old one behind.\n\
+             The ids are the [#n] in what Isle knows. Local to-dos, events and reminders can be changed with these \
+             actions; Google Tasks and Google Calendar are shown for reading only and have no [#n] id, so do not \
+             try to change them (tell the user to use Google Tasks or Google Calendar instead). To change a local \
+             to-do, event or reminder, remove it and add the new one; never leave the old one behind.\n\
              - volume {{level: 0-100}} or {{command: up | down | mute | unmute}}: the sound\n\
              - wifi {{on}}, bluetooth {{on}}, dnd {{on}}: turn Wi-Fi, Bluetooth or Do Not Disturb on or off\n\
              - notifications: {notifications}\n\

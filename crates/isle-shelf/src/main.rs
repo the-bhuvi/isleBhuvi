@@ -13,7 +13,15 @@ use gtk4 as gtk;
 
 use crate::shelf::ShelfWindow;
 
+#[cfg(feature = "bhuvi")]
+const APP_ID: &str = "dev.bhuvi.IsleBhuvi.ShelfWindow";
+#[cfg(not(feature = "bhuvi"))]
 const APP_ID: &str = "io.github.zickrian.isle.ShelfWindow";
+
+#[cfg(feature = "bhuvi")]
+pub(crate) const DATA_DIR_NAME: &str = "isle-bhuvi";
+#[cfg(not(feature = "bhuvi"))]
+pub(crate) const DATA_DIR_NAME: &str = "isle";
 
 /// Starts the GTK app on X11 and the CPU renderer, then waits for D-Bus calls.
 fn main() -> glib::ExitCode {

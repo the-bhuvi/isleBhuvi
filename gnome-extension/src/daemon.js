@@ -7,6 +7,7 @@ import GLib from 'gi://GLib';
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 
 import {assistantState, conversation} from './actionRules.js';
+import {activeGoogleAccount} from './googleAccountRules.js';
 
 const BUS_NAME = 'io.github.zickrian.isle.Daemon';
 const OBJECT_PATH = '/io/github/zickrian/isle/Daemon';
@@ -108,6 +109,51 @@ const INTERFACES = {
             <property name="Events" type="s" access="read"/>`),
         properties: {Events: 'events'},
     },
+    google: {
+        xml: node('Google1', `
+            <method name="StartAuthentication"><arg name="client_id" type="s" direction="in"/><arg name="attempt_id" type="s" direction="out"/></method>
+            <method name="ReauthorizeAccount"><arg name="account_id" type="s" direction="in"/><arg name="client_id" type="s" direction="in"/><arg name="attempt_id" type="s" direction="out"/></method>
+            <method name="SetClientSecret"><arg name="secret" type="s" direction="in"/></method>
+            <method name="GetAuthenticationStatus"><arg name="attempt_id" type="s" direction="in"/><arg name="status" type="s" direction="out"/></method>
+            <method name="CancelAuthentication"><arg name="attempt_id" type="s" direction="in"/></method>
+            <method name="SetActiveAccount"><arg name="account_id" type="s" direction="in"/></method>
+            <method name="RefreshCredentials"><arg name="account_id" type="s" direction="in"/></method>
+            <method name="RefreshCalendars"/>
+            <method name="DisconnectAccount"><arg name="account_id" type="s" direction="in"/></method>
+            <method name="Disconnect"><arg name="account_id" type="s" direction="in"/></method>
+            <method name="RefreshTasks"/>
+            <method name="SetTaskListSelected"><arg name="account_id" type="s" direction="in"/><arg name="list_id" type="s" direction="in"/><arg name="selected" type="b" direction="in"/></method>
+            <method name="CreateTaskList"><arg name="title" type="s" direction="in"/><arg name="list_id" type="s" direction="out"/></method>
+            <method name="RenameTaskList"><arg name="list_id" type="s" direction="in"/><arg name="etag" type="s" direction="in"/><arg name="title" type="s" direction="in"/></method>
+            <method name="DeleteTaskList"><arg name="list_id" type="s" direction="in"/><arg name="etag" type="s" direction="in"/></method>
+            <method name="CreateTask"><arg name="account_id" type="s" direction="in"/><arg name="list_id" type="s" direction="in"/><arg name="title" type="s" direction="in"/><arg name="notes" type="s" direction="in"/><arg name="due_date" type="s" direction="in"/><arg name="parent_id" type="s" direction="in"/><arg name="task_id" type="s" direction="out"/></method>
+            <method name="UpdateTask"><arg name="account_id" type="s" direction="in"/><arg name="list_id" type="s" direction="in"/><arg name="task_id" type="s" direction="in"/><arg name="etag" type="s" direction="in"/><arg name="title" type="s" direction="in"/><arg name="notes" type="s" direction="in"/><arg name="due_date" type="s" direction="in"/></method>
+            <method name="MoveTask"><arg name="account_id" type="s" direction="in"/><arg name="list_id" type="s" direction="in"/><arg name="task_id" type="s" direction="in"/><arg name="parent_id" type="s" direction="in"/><arg name="previous_id" type="s" direction="in"/></method>
+            <method name="SetTaskCompleted"><arg name="account_id" type="s" direction="in"/><arg name="list_id" type="s" direction="in"/><arg name="task_id" type="s" direction="in"/><arg name="etag" type="s" direction="in"/><arg name="completed" type="b" direction="in"/></method>
+            <method name="DeleteTask"><arg name="account_id" type="s" direction="in"/><arg name="list_id" type="s" direction="in"/><arg name="task_id" type="s" direction="in"/><arg name="etag" type="s" direction="in"/></method>
+            <signal name="Changed"><arg name="section" type="s"/></signal>
+            <signal name="AuthenticationChanged"><arg name="attempt_id" type="s"/><arg name="status_json" type="s"/></signal>
+            <property name="Accounts" type="s" access="read"/>
+            <property name="ActiveAccountId" type="s" access="read"/>
+            <property name="ClientSecretConfigured" type="b" access="read"/>
+            <property name="Calendars" type="s" access="read"/>
+            <property name="Events" type="s" access="read"/>
+            <property name="TaskLists" type="s" access="read"/>
+            <property name="Tasks" type="s" access="read"/>
+            <property name="SyncStatus" type="s" access="read"/>
+            <property name="TaskSyncStatus" type="s" access="read"/>`),
+        properties: {
+            Accounts: 'googleAccounts',
+            ActiveAccountId: 'googleActiveAccountId',
+            ClientSecretConfigured: 'googleClientSecretConfigured',
+            Calendars: 'googleCalendars',
+            Events: 'googleEvents',
+            TaskLists: 'googleTaskLists',
+            Tasks: 'googleTasks',
+            SyncStatus: 'googleSyncStatus',
+            TaskSyncStatus: 'googleTaskSyncStatus',
+        },
+    },
     system: {
         xml: node('System1', `
             <signal name="Event"><arg name="event" type="s"/></signal>
@@ -177,7 +223,7 @@ const INTERFACES = {
     },
 };
 /** State keys whose property is plain text rather than JSON. */
-const PLAIN = new Set(['updates']);
+const PLAIN = new Set(['updates', 'googleActiveAccountId', 'googleClientSecretConfigured']);
 /** The states whose shape is checked before they are taken (see `_update`). */
 const CHECKED = {assistant: assistantState, chat: conversation};
 
@@ -185,8 +231,9 @@ const CHECKED = {assistant: assistantState, chat: conversation};
 // (a request in flight dies) as isled comes and goes; isled's own signals, renamed in `_onSignal`.
 export class Daemon extends Signals.EventEmitter {
     /** Makes a proxy per interface and starts isled if needed. */
-    constructor() {
+    constructor(settings = null) {
         super();
+        this._settings = settings;
         /** Parsed state; a key is `null` until the daemon has reported it. */
         this.state = {};
         /** The JSON each key last had, to tell a real change from the same value sent again. */
@@ -314,7 +361,7 @@ export class Daemon extends Signals.EventEmitter {
         let value = null;
         try {
             // Updates1's Latest is a bare version ("1.5.1"), not JSON.
-            value = !json ? null : PLAIN.has(key) ? json : JSON.parse(json);
+            value = PLAIN.has(key) ? json : !json ? null : JSON.parse(json);
         } catch (e) {
             console.warn(`Isle: invalid ${key} from isled: ${e.message}`);
             if (key in CHECKED)
@@ -327,6 +374,29 @@ export class Daemon extends Signals.EventEmitter {
         }
         this.state[key] = value;
         this.emit('changed', key);
+        if (key === 'googleAccounts' || key === 'googleActiveAccountId')
+            this._refreshActiveGoogleAccount();
+    }
+
+    _refreshActiveGoogleAccount() {
+        const account = activeGoogleAccount(
+            this.state.googleAccounts ?? [], this.state.googleActiveAccountId);
+        if (!account?.connected)
+            return;
+        this.call('google', 'RefreshCalendars');
+        this.call('google', 'RefreshTasks');
+    }
+
+    /** Starts a new account connection, or reauthorizes the given local account. */
+    startGoogleAuthentication(accountId = null) {
+        const clientId = this._settings?.get_string('google-client-id') ?? '';
+        return accountId
+            ? this.attempt('google', 'ReauthorizeAccount', accountId, clientId)
+            : this.attempt('google', 'StartAuthentication', clientId);
+    }
+
+    cancelGoogleAuthentication(attemptId) {
+        return this.attempt('google', 'CancelAuthentication', attemptId);
     }
 
     /** Passes a D-Bus signal on under its Isle name. */
@@ -368,6 +438,15 @@ export class Daemon extends Signals.EventEmitter {
                 console.warn(`Isle: invalid ${name} event: ${e.message}`);
             }
             break;
+        case 'AuthenticationChanged':
+            try {
+                const status = JSON.parse(args[1]);
+                this.state.googleAuthenticationStatus = status;
+                this.emit('changed', 'googleAuthenticationStatus');
+            } catch (e) {
+                console.warn(`Isle: invalid Google authentication status: ${e.message}`);
+            }
+            break;
         }
     }
 
@@ -398,8 +477,9 @@ export class Daemon extends Signals.EventEmitter {
 
     _attempt(name, method, args, quiet) {
         const proxy = this._proxies[name];
+        // `unavailable` tells a caller that nothing was sent (isled is not running), so it cannot read as success.
         if (!proxy)
-            return Promise.resolve({result: null, error: null});
+            return Promise.resolve({result: null, error: null, unavailable: true});
         return new Promise(resolve => {
             try {
                 proxy[`${method}Remote`](...args, (result, error) => {

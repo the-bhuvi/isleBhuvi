@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
+// Home page: cards for music, timer, calendar, reminders, notifications, usage, system, apps and devices,
+// laid out in rows by homeRules.js. Each card opens its page when clicked.
+
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
@@ -13,15 +16,17 @@ import {timerColor} from '../compact.js';
 import {VERTICAL, iconSize, px} from '../compat.js';
 import {LARGE_PAGE_HEIGHT, PAGE_HEIGHT, TABS} from '../expanded.js';
 import * as Format from '../format.js';
+import {activeGoogleAccount} from '../googleAccountRules.js';
+import {googleTaskKey} from '../googleTaskRules.js';
 import {GAP, PAGE_TOP, cardWidth, cardWidths, homeLayout, placeCards} from '../homeRules.js';
 import {MonthGrid, startOfDay} from '../monthGrid.js';
-import {showsClosed} from '../playback.js';
+import * as Playback from '../playback.js';
 import {notificationIcon, plainBody} from '../notifications.js';
 import {shownText} from '../notificationRules.js';
 import {Lines, Ring, deviceIcon, icon, iconButton, label, setButtonIcon, wrapLines} from '../widgets.js';
 import {notificationBadge} from './notifications.js';
 import {Page} from './page.js';
-import {DEFAULT_STATE, remainingMs} from './timer.js';
+import {DEFAULT_STATE} from './timer.js';
 import {Bar, mark} from './usage.js';
 import {Meter} from './system.js';
 
@@ -182,7 +187,7 @@ export const HomePage = GObject.registerClass({
     fit({pages, ...display}) {
         const byName = new Map(pages.map(page => [page.name, page]));
         const picked = this._settings.get_strv('home-cards');
-        const music = showsClosed(this.daemon.state.nowPlaying);
+        const music = Playback.showsClosed(this.daemon.state.nowPlaying);
         const {cards, rows, width, height} = homeLayout({pages: [...byName.keys()]
             .filter(name => picked.includes(name) && (music || name !== 'music')), ...display});
         this._width = Math.ceil(px(width) / 2) * 2;
@@ -227,6 +232,11 @@ export const HomePage = GObject.registerClass({
         return this._extraHeight;
     }
 
+    /** Home has something to show when it has cards. */
+    get relevant() {
+        return this._shown.length > 0;
+    }
+
     /** A row's height (CSS px): the page's as Settings → Size has it, whatever further rows add. */
     get _rowPageHeight() {
         return this.pageHeight - this._extraHeight;
@@ -258,8 +268,9 @@ export const HomePage = GObject.registerClass({
 
     onActivate() {
         const watched = {
-            pomodoro: 'focus', tasks: 'reminders', events: 'calendar',
-            usage: 'usage', system: 'devices',
+            pomodoro: 'focus', googleTasks: 'reminders', googleEvents: 'calendar',
+            googleCalendars: 'calendar', googleActiveAccountId: 'calendar', events: 'calendar',
+            nowPlaying: 'music', usage: 'usage', system: 'devices',
         };
         this._hold(this.daemon, this.daemon.connect('changed', (_daemon, key) => {
             if (watched[key] && this._shown.includes(watched[key]))
@@ -306,8 +317,10 @@ export const HomePage = GObject.registerClass({
             parts.body.y_expand = true;
             child.add_child(parts.body);
         }
+        // A card is laid out at its row's height, never its contents' own: clip it so a taller card (the music
+        // card's cover, a wrapped row) cannot paint over the row below.
         card.actor = new St.Button({style_class: `isle-home-card isle-home-card-${name}`, child, can_focus: true,
-            accessible_name: TABS[name].label, x_expand: false, y_expand: true});
+            accessible_name: TABS[name].label, x_expand: false, y_expand: true, clip_to_allocation: true});
         card.actor.connect('clicked', () => this.emit('open-page', name));
         // Its page changed out of sight: Home is laid out ahead again too, before it next shows.
         const cold = page.connect('cold', () => this.markCold());
@@ -392,7 +405,9 @@ export const HomePage = GObject.registerClass({
         const update = () => {
             const state = this.daemon.state.pomodoro ?? DEFAULT_STATE;
             const idle = state.phase === 'idle';
-            const remaining = remainingMs(state);
+            const remaining = state.running
+                ? Math.max(0, (state.ends_at_ms ?? 0) - Format.nowMs())
+                : state.remaining_ms ?? 0;
             ring.color = timerColor(state.phase);
             ring.progress = idle ? 0 : 1 - remaining / state.duration_ms;
             time.text = Format.duration(remaining);
@@ -460,11 +475,19 @@ export const HomePage = GObject.registerClass({
         const body = new St.BoxLayout({...VERTICAL});
         for (const child of [rows, more, none])
             body.add_child(child);
-        /** Ticked a moment ago, waiting to be done: id → its tick. */
+        /** Ticked a moment ago, waiting to be done: key → its task. */
         const ticked = new Map();
-        const done = id => {
-            ticked.delete(id);
-            this.daemon.call('todo', 'SetDone', id, true);
+        const done = task => {
+            const key = googleTaskKey(task);
+            ticked.delete(key);
+            this.daemon.attempt('google', 'SetTaskCompleted',
+                task.account_id, task.task_list_id, task.id, task.etag ?? '', true)
+                .then(({error}) => {
+                    if (this._destroyed || !error)
+                        return;
+                    rows._shown = null;
+                    update();
+                });
         };
         // Each line of the title struck in turn, as wide as its own words (the Reminders page strikes its one line).
         const strike = (title, strikes) => {
@@ -497,9 +520,10 @@ export const HomePage = GObject.registerClass({
             });
         };
         const tick = (task, check, title, strikes) => {
-            if (ticked.has(task.id)) {
-                ticked.delete(task.id);
-                this.cancel(`tick-${task.id}`);
+            const key = googleTaskKey(task);
+            if (ticked.has(key)) {
+                ticked.delete(key);
+                this.cancel(`tick-${key}`);
                 check.remove_style_pseudo_class('checked');
                 check.accessible_name = `Mark “${task.title}” as done`;
                 check.child.scale_x = check.child.scale_y = 0;
@@ -510,23 +534,29 @@ export const HomePage = GObject.registerClass({
                 }
                 return;
             }
-            ticked.set(task.id, check);
+            ticked.set(key, task);
             check.add_style_pseudo_class('checked');
             check.accessible_name = `“${task.title}” is done: undo`;
             check.child.ease({scale_x: 1, scale_y: 1, duration: 200, mode: Clutter.AnimationMode.EASE_OUT_BACK});
             title.child.add_style_class_name('done');
             strike(title, strikes);
-            this.later(`tick-${task.id}`, TICK_LINGER_MS, () => done(task.id));
+            this.later(`tick-${key}`, TICK_LINGER_MS, () => done(task));
         };
         const update = () => {
             if (ticked.size)
                 return;
-            const tasks = this.daemon.state.tasks ?? [];
-            const open = tasks.filter(task => !task.done).sort((a, b) => a.id - b.id);
+            const account = activeGoogleAccount(this.daemon.state.googleAccounts ?? [],
+                this.daemon.state.googleActiveAccountId);
+            const list = (this.daemon.state.googleTaskLists ?? []).find(item =>
+                item.account_id === account?.id && item.selected);
+            const tasks = (this.daemon.state.googleTasks ?? []).filter(task =>
+                task.account_id === account?.id && task.task_list_id === list?.id && !task.hidden);
+            const open = tasks.filter(task => !task.completed).sort((a, b) =>
+                (a.position ?? '').localeCompare(b.position ?? '') || (a.id ?? '').localeCompare(b.id ?? ''));
             count.text = open.length ? String(open.length) : '';
             const shown = open.slice(0, MAX_ROWS);
             // The count too: more reminders than rows fitted takes the "+N more" line's room (see `_fitRows`).
-            if (renew(rows, [shown.map(({id, title}) => [id, title]), open.length, this._large])) {
+            if (renew(rows, [shown.map(task => [googleTaskKey(task), task.title]), open.length, this._large])) {
                 for (const task of shown) {
                     const dot = new St.Widget({style_class: 'isle-reminder-dot', scale_x: 0, scale_y: 0, x_expand: true, y_expand: true});
                     dot.set_pivot_point(0.5, 0.5);
@@ -558,9 +588,9 @@ export const HomePage = GObject.registerClass({
         };
         // Closing settles the ticked ones: done now, so the list never stays frozen.
         const stop = () => {
-            for (const id of [...ticked.keys()]) {
-                this.cancel(`tick-${id}`);
-                done(id);
+            for (const [key, task] of [...ticked.entries()]) {
+                this.cancel(`tick-${key}`);
+                done(task);
             }
         };
         return {body, aside: count, update, stop};

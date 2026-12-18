@@ -10,6 +10,11 @@ use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+#[cfg(feature = "bhuvi")]
+const APP_ID: &str = "dev.bhuvi.IsleBhuvi";
+#[cfg(not(feature = "bhuvi"))]
+const APP_ID: &str = "io.github.zickrian.isle";
+
 pub const RATE: u32 = 16_000;
 const CHUNK_SAMPLES: usize = (RATE * CHUNK_MS / 1000) as usize;
 
@@ -53,13 +58,18 @@ impl Mic {
             command.arg("--raw");
         }
         let mut child = command
-            .args(["--rate", "16000", "--channels", "1", "--format", "s16"])
-            // Tagged as Isle's own, so the island does not take it for a call.
             .args([
+                "--rate",
+                "16000",
+                "--channels",
+                "1",
+                "--format",
+                "s16",
                 "-P",
-                "{ application.id = \"io.github.zickrian.isle\" }",
-                "-",
             ])
+            // Tagged as this instance's own, so it does not take the recording for a call.
+            .arg(format!("{{ application.id = \"{APP_ID}\" }}"))
+            .arg("-")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

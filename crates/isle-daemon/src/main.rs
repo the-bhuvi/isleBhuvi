@@ -9,6 +9,7 @@ mod caller;
 mod clipboard;
 mod clock;
 mod eds;
+mod google;
 mod http;
 mod login_env;
 mod media;
@@ -36,6 +37,7 @@ use crate::app_usage::AppUsageService;
 use crate::assistant::AssistantService;
 use crate::calendar::CalendarService;
 use crate::clipboard::ClipboardService;
+use crate::google::GoogleService;
 use crate::media::MediaService;
 use crate::pomodoro::PomodoroService;
 use crate::reminders::RemindersService;
@@ -46,9 +48,44 @@ use crate::todo::TodoService;
 use crate::updates::UpdatesService;
 use crate::usage::UsageService;
 
+#[cfg(feature = "bhuvi")]
+const BUS_NAME: &str = "dev.bhuvi.IsleBhuvi.Daemon";
+#[cfg(not(feature = "bhuvi"))]
 const BUS_NAME: &str = "io.github.zickrian.isle.Daemon";
+#[cfg(feature = "bhuvi")]
+const OBJECT_PATH: &str = "/dev/bhuvi/IsleBhuvi/Daemon";
+#[cfg(not(feature = "bhuvi"))]
 const OBJECT_PATH: &str = "/io/github/zickrian/isle/Daemon";
+#[cfg(feature = "bhuvi")]
+const SERVICE_UNIT: &str = "isled-bhuvi.service";
+#[cfg(not(feature = "bhuvi"))]
+const SERVICE_UNIT: &str = "isled.service";
+#[cfg(feature = "bhuvi")]
+const EXTENSION_UUID: &str = "isle-bhuvi@bhuvi.dev";
+#[cfg(not(feature = "bhuvi"))]
+const EXTENSION_UUID: &str = "isle@zickrian.github.io";
+#[cfg(feature = "bhuvi")]
+const AGENT_HOOK_FLAG: &str = "--bhuvi-agent-hook";
+#[cfg(not(feature = "bhuvi"))]
+const AGENT_HOOK_FLAG: &str = "--agent-hook";
 
+#[cfg(feature = "bhuvi")]
+const DAEMON_NAME: &str = "isled-bhuvi";
+#[cfg(not(feature = "bhuvi"))]
+const DAEMON_NAME: &str = "isled";
+
+#[cfg(feature = "bhuvi")]
+const HELP: &str = "isled-bhuvi: the Isle Bhuvi background service (started by systemd or D-Bus, not by hand)
+
+Usage: isled-bhuvi [--version | --doctor | --report | --unhook-all | --help]
+  --version     print the version
+  --doctor      check the service, speech recognition, each AI's install and sign-in, and its alerts
+  --report      everything a bug report needs: versions, the doctor's check and recent logs
+  --unhook-all  take Isle Bhuvi's alert hooks out of Claude Code's and Codex's settings
+  --help        print this
+
+Claude Code and Codex run `isled-bhuvi --bhuvi-agent-hook claude|codex` themselves, once their alerts are on.";
+#[cfg(not(feature = "bhuvi"))]
 const HELP: &str = "isled: the Isle background service (started by systemd or D-Bus, not by hand)
 
 Usage: isled [--version | --doctor | --report | --unhook-all | --help]
@@ -91,7 +128,7 @@ async fn run() -> anyhow::Result<()> {
     match args.get(1).map(String::as_str) {
         None => {}
         // Run by an AI's hook: says nothing and always succeeds.
-        Some("--agent-hook") => {
+        Some(flag) if flag == AGENT_HOOK_FLAG => {
             agents::hook::run(&args[2..]).await;
             return Ok(());
         }
@@ -100,7 +137,7 @@ async fn run() -> anyhow::Result<()> {
             return Ok(());
         }
         Some("--version" | "-V") => {
-            println!("isled {}", env!("CARGO_PKG_VERSION"));
+            println!("{DAEMON_NAME} {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
         Some("--help" | "-h") => {
@@ -155,6 +192,7 @@ async fn run() -> anyhow::Result<()> {
     server.at(OBJECT_PATH, ShareService::default()).await?;
     server.at(OBJECT_PATH, ClipboardService::load()).await?;
     server.at(OBJECT_PATH, CalendarService::load()).await?;
+    server.at(OBJECT_PATH, GoogleService::load().await).await?;
     server.at(OBJECT_PATH, RemindersService::load()).await?;
     server.at(OBJECT_PATH, SystemService::default()).await?;
     server.at(OBJECT_PATH, AppUsageService::load()).await?;
@@ -186,6 +224,7 @@ async fn run() -> anyhow::Result<()> {
     let own_data = assistant::Sources {
         todo: todo.clone(),
         calendar,
+        google: server.interface::<_, GoogleService>(OBJECT_PATH).await?,
         reminders: server.interface::<_, RemindersService>(OBJECT_PATH).await?,
     };
 
@@ -279,15 +318,16 @@ async fn is_running() -> bool {
 
 /// `isled --doctor`: what works and what to do about what does not.
 async fn doctor() {
-    println!("isled {}", env!("CARGO_PKG_VERSION"));
-    println!(
-        "Service: {}",
-        if is_running().await {
-            "running"
-        } else {
-            "not running (systemctl --user restart isled)"
-        }
-    );
+    println!("{DAEMON_NAME} {}", env!("CARGO_PKG_VERSION"));
+    let service = if is_running().await {
+        "running".to_owned()
+    } else {
+        format!(
+            "not running (systemctl --user restart {})",
+            SERVICE_UNIT.trim_end_matches(".service")
+        )
+    };
+    println!("Service: {service}");
     assistant::prepare_report().await;
     println!("Voice assistant:\n{}", assistant::report());
     println!("AI alerts:\n{}", agents::report());
@@ -316,7 +356,7 @@ async fn report() {
         })
         .unwrap_or_default();
     println!("## Isle report\n");
-    println!("- isled: {}", env!("CARGO_PKG_VERSION"));
+    println!("- {DAEMON_NAME}: {}", env!("CARGO_PKG_VERSION"));
     println!("- {}", run("gnome-shell", &["--version"]));
     println!("- System: {distro} ({})", run("uname", &["-m"]));
     println!(
@@ -326,7 +366,7 @@ async fn report() {
     );
     println!(
         "\n### Extension\n\n```\n{}\n```",
-        run("gnome-extensions", &["info", "isle@zickrian.github.io"])
+        run("gnome-extensions", &["info", EXTENSION_UUID])
     );
     println!("\n### Doctor\n\n```");
     doctor().await;
@@ -338,7 +378,7 @@ async fn report() {
             &[
                 "--user",
                 "-u",
-                "isled",
+                SERVICE_UNIT,
                 "-n",
                 "60",
                 "--no-pager",
@@ -361,11 +401,35 @@ async fn report() {
     );
     let isle_lines: Vec<&str> = shell_log
         .lines()
-        .filter(|line| line.contains("Isle") || line.contains("isle@zickrian"))
+        .filter(|line| line.contains("Isle") || line.contains(EXTENSION_UUID))
         .collect();
     let recent = &isle_lines[isle_lines.len().saturating_sub(40)..];
     println!(
         "\n### GNOME Shell's log about Isle\n\n```\n{}\n```",
         recent.join("\n")
     );
+}
+
+#[cfg(test)]
+mod identity_tests {
+    use super::*;
+
+    #[test]
+    fn daemon_identity_is_instance_scoped() {
+        #[cfg(feature = "bhuvi")]
+        {
+            assert_eq!(BUS_NAME, "dev.bhuvi.IsleBhuvi.Daemon");
+            assert_eq!(OBJECT_PATH, "/dev/bhuvi/IsleBhuvi/Daemon");
+            assert_eq!(SERVICE_UNIT, "isled-bhuvi.service");
+            assert_eq!(EXTENSION_UUID, "isle-bhuvi@bhuvi.dev");
+            assert_ne!(BUS_NAME, "io.github.zickrian.isle.Daemon");
+        }
+        #[cfg(not(feature = "bhuvi"))]
+        {
+            assert_eq!(BUS_NAME, "io.github.zickrian.isle.Daemon");
+            assert_eq!(OBJECT_PATH, "/io/github/zickrian/isle/Daemon");
+            assert_eq!(SERVICE_UNIT, "isled.service");
+            assert_eq!(EXTENSION_UUID, "isle@zickrian.github.io");
+        }
+    }
 }

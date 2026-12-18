@@ -5,8 +5,20 @@ use std::path::{Path, PathBuf};
 
 use super::json_hooks::{self, Spec};
 
+#[cfg(feature = "bhuvi")]
+const HOOK_FLAG: &str = "--bhuvi-agent-hook";
+#[cfg(not(feature = "bhuvi"))]
+const HOOK_FLAG: &str = "--agent-hook";
+
 /// The hook events Isle listens to, and what marks a hook as Isle's whichever isled it runs (isle-core's, the
 /// same on Windows); a permission waits for the user's answer up to ten minutes.
+#[cfg(feature = "bhuvi")]
+pub const SPEC: Spec = Spec {
+    events: isle_core::agents::hooks::CLAUDE.events,
+    mark: "--bhuvi-agent-hook claude",
+    retired: isle_core::agents::hooks::CLAUDE.retired,
+};
+#[cfg(not(feature = "bhuvi"))]
 pub const SPEC: Spec = isle_core::agents::hooks::CLAUDE;
 
 /// Whether Isle's hooks are in the settings file.
@@ -37,7 +49,7 @@ pub fn settings_path() -> PathBuf {
 
 /// The command each hook runs for `ai` ("claude", "codex"): `isled` quoted for the shell it runs in.
 pub fn command(isled: &str, ai: &str) -> String {
-    format!("{} --agent-hook {ai}", shell_quote(isled))
+    format!("{} {HOOK_FLAG} {ai}", shell_quote(isled))
 }
 
 /// Single quotes unless the path is plain, so a folder with a space still runs.
@@ -62,6 +74,9 @@ mod tests {
     use crate::agents::json_hooks::{add_hooks, remove_hooks};
 
     // A program that is there, as an installed isled would be (a hook to a missing one counts as out).
+    #[cfg(feature = "bhuvi")]
+    const COMMAND: &str = "/bin/sh --bhuvi-agent-hook claude";
+    #[cfg(not(feature = "bhuvi"))]
     const COMMAND: &str = "/bin/sh --agent-hook claude";
 
     #[test]
@@ -170,7 +185,8 @@ mod tests {
     #[test]
     fn a_moved_isled_is_followed() {
         let mut settings = json!({});
-        assert!(add_hooks(&mut settings, "/old/isled --agent-hook claude", &SPEC).unwrap());
+        let old_command = format!("/old/isled {HOOK_FLAG} claude");
+        assert!(add_hooks(&mut settings, &old_command, &SPEC).unwrap());
         assert!(add_hooks(&mut settings, COMMAND, &SPEC).unwrap());
         assert!(!add_hooks(&mut settings, COMMAND, &SPEC).unwrap());
         assert_eq!(settings["hooks"]["Stop"].as_array().unwrap().len(), 1);
@@ -212,11 +228,11 @@ mod tests {
     fn odd_paths_are_quoted() {
         assert_eq!(
             command("/usr/bin/isled", "claude"),
-            "/usr/bin/isled --agent-hook claude"
+            format!("/usr/bin/isled {HOOK_FLAG} claude")
         );
         assert_eq!(
             command("/home/a b/it's/isled", "claude"),
-            r"'/home/a b/it'\''s/isled' --agent-hook claude"
+            format!(r"'/home/a b/it'\''s/isled' {HOOK_FLAG} claude")
         );
     }
 }

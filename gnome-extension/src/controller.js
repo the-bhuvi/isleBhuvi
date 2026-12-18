@@ -101,8 +101,8 @@ const HEADER_WITHOUT_BAR = 32;
 const SCANOUT_SETTLE_MS = 400;
 /** Auto-hidden on a display without the top bar, its top this many px (CSS) still brings it back. */
 const REVEAL_EDGE_PX = 2;
-/** Pushed up against the top edge over a full-screen app, the island shows this long for the pointer to come onto it. */
-const PUSH_HOLD_MS = 1000;
+/** Logical px the open island (shoulders included) keeps from the top bar's own items each side. */
+const PANEL_CLEAR = 8;
 /** isled may be away this long (restarting after an update) before the island does anything about it. */
 const SERVICE_GRACE_MS = 5000;
 /** Opened from the keyboard without getting it, the island closes this soon unless the pointer is on it. */
@@ -183,9 +183,7 @@ const VOICE_WORKING = ['transcribing', 'thinking', 'acting'];
 
 // Pages that open by default when they have something to show, best first, unless one was picked
 // by hand lately. Notifications count only when some arrived unseen (others were shown as alerts).
-const DEFAULT_PAGE_ORDER = ['call', 'notifications', 'music', 'focus'];
-/** With Home on, only these come before it as the island opens. */
-const URGENT_PAGES = ['call', 'notifications'];
+const DEFAULT_PAGE_ORDER = ['call', 'notifications', 'home', 'music', 'focus'];
 /** The AI agents Isle can hear from (see `Agents1` in the daemon). */
 const AGENT_PROVIDERS = ['claude', 'codex'];
 
@@ -202,9 +200,8 @@ export class Controller {
         this._extension = extension;
         this._settings = extension.getSettings();
         // Before any view shows a time: 24 or 12 hours, or as GNOME's clock (Settings → Appearance → Clock).
-        Format.setClockFormat(this._settings.get_string('clock-format'), this._settings.get_boolean('clock-meridiem'),
-            this._settings.get_string('clock-seconds'));
-        this._daemon = new Daemon();
+        Format.setClockFormat(this._settings.get_string('clock-format'), this._settings.get_boolean('clock-meridiem'));
+        this._daemon = new Daemon(this._settings);
         // Heard once everything listening is built (see `_connectAll`).
         this._daemon.hold();
         this._timeouts = new Map();
@@ -430,6 +427,11 @@ export class Controller {
             [Main.layoutManager.panelBox, Main.layoutManager.panelBox.connect(signal, () => this._syncBarOverFullscreen())]));
         this._syncBand();
         this._syncScanout();
+        // A top bar another extension shows over a full-screen app, or takes away again: the island and the copies
+        // show in it, or go; shown or hidden, the island syncs auto-hide and scanout again.
+        this._scanoutWatches.push(...['notify::mapped', 'notify::y', 'notify::translation-y'].map(signal =>
+            [Main.layoutManager.panelBox, Main.layoutManager.panelBox.connect(signal, () => this._syncBand())]));
+        this._syncBand();
         // Once GNOME has placed it, which it does right after this; another extension's panel once the bar is in it.
         this._panelAdded = Main.layoutManager.uiGroup.connect('child-added',
             () => this._later('panel', 0, () => this._keepAbovePanel()));
@@ -694,6 +696,8 @@ export class Controller {
             if (this._presentation === 'expanded')
                 this._render();
         }));
+        // Settings → Pages → Home: the cards laid out again as they are picked or left out.
+        this._settingsChanged.push(this._settings.connect('changed::home-cards', () => this._expanded._syncWidth()));
         for (const key of ['island-theme', 'glass-tint'])
             this._settingsChanged.push(this._settings.connect(`changed::${key}`, () => this._syncTheme()));
         // Changed: the clocks on show change at once, the rest as they next draw.
@@ -745,6 +749,9 @@ export class Controller {
             ['notify::width', 'notify::visible'].map(signal => [box, box.connect(signal, () => this._syncExpandedRoom())]));
         // Another scale (display settings, a display of another one): every size is laid out again.
         onUiScale(island, () => this._updateGeometry(), {now: false});
+        // The top bar's own items coming, going or changing width: the open island keeps clear of them.
+        this._panelBoxesChanged = [Main.panel._leftBox, Main.panel._rightBox].flatMap(box =>
+            ['notify::width', 'notify::visible'].map(signal => [box, box.connect(signal, () => this._syncExpandedRoom())]));
 
         const daemon = this._daemon;
         daemon.connect('changed', (_daemon, key) => {
@@ -1360,8 +1367,8 @@ export class Controller {
         return this._blendsInOn(onBar) ? this._topBar.height : 0;
     }
 
-    /** The bar went away or came back, and with it the band of the island and of its copies (over a full-screen app it
-     * stayed as a black block). Only redrawn: an alert on show keeps its display (see `_syncMonitor`). */
+    /** The bar went away or came back, and with it the band of the island and of its copies. Only redrawn: an alert on
+     * show keeps its display (see `_syncMonitor`). */
     _syncBand() {
         if (this._destroying)
             return;
@@ -1449,11 +1456,28 @@ export class Controller {
     /** The room down to the middle of the display: Home's further rows of cards go no lower (see `homeLayout`), and
      * with Settings → Alerts → Taller page (#94) the Notifications page grows into it (see `tallPageHeight`). */
     _syncNotificationsRoom() {
+        if (!this._settings)
+            return;
         const scale = uiScale();
         const room = this._monitor ? (this._monitor.height / 2 - this._expandedHeader()) / scale - BOTTOM_PADDING : Infinity;
         this._expanded.pageRoom = room;
         this._expanded.notificationsFit = this._settings.get_boolean('tall-notifications-fit');
         this._expanded.notificationsRoom = this._settings.get_boolean('tall-notifications') && this._monitor ? room : null;
+    }
+
+    /** The open island keeps within its display, beyond its shoulders (none for a pill), and in the top bar clear of
+     * the bar's own items: PANEL_CLEAR beyond the wider of its left and right boxes. */
+    _syncExpandedRoom() {
+        if (!this._monitor || this._destroying || !this._settings)
+            return;
+        // What the items want, not what the panel leaves them: once open the island takes the bar's centre and
+        // squeezes them, which read back as room would widen it again (and again) as it opens.
+        const width = box => box.visible ? box.get_preferred_width(-1)[1] : 0;
+        const widest = this._onBar && Main.panel.visible
+            ? Math.max(width(Main.panel._leftBox), width(Main.panel._rightBox)) / displayScale() : 0;
+        this._expanded.room = {monitor: this._monitor.width / displayScale(),
+            shoulder: this._pillOpenGapOn(this._onBar) === null ? EXPANDED_SHOULDER : 0,
+            side: widest ? widest + PANEL_CLEAR : 0};
     }
 
     /** How tall the open island is above its page, in stage px: the top bar, or a header of its own (a pill's below
@@ -1698,6 +1722,8 @@ export class Controller {
     _render({answer = false} = {}) {
         if (this._destroying)
             return;
+        // The top bar's own items changing width: the open island keeps clear of them.
+        this._syncExpandedRoom();
         // Several changes made as one (see `_renderOnce`): shown once they are all made.
         if (this._renderHeld) {
             this._renderWaits = true;
@@ -1756,9 +1782,9 @@ export class Controller {
         }
         case 'voice': {
             // Like an alert, it hangs below the bar (or near the top of the screen); a pill's from where it floats.
-            const inset = gap ?? (this._blendsIn ? top : PEEK_TOP_GLASS * scale);
+            const inset = gap ?? this._bandOn(this._onBar);
             size = {width: this._voice.preferredWidth, height: inset + this._voice.fit(), radius: VOICE_RADIUS * scale,
-                shoulder: gap === null ? PEEK_SHOULDER * scale : 0, gap: gap ?? undefined};
+                shoulder: gap === null ? Math.round(PEEK_SHOULDER * scale) : 0, gap: gap ?? undefined};
             view = this._voice;
             view.style = `padding-top: ${cssLength(inset / scale)};`;
             break;
@@ -1828,7 +1854,6 @@ export class Controller {
         }
         compact.pill = false;
         // Closed inside the bar, it leaves the bar's last few pixels free (Settings); open, it fills the bar.
-        // Whole pixels at any Text Size, as the pill's.
         const band = Math.round(top - (inBar ? this._topBar.gap : 0));
         const depth = Math.round((this._settings.get_int('notch-depth') + taller) * scale);
         compact.bodyHeight = inBar ? band : depth;
@@ -1865,7 +1890,7 @@ export class Controller {
         const inset = gap ?? this._bandOn(onBar);
         const radius = (gap === null ? PEEK_NOTCH_RADIUS : PEEK_RADIUS) * scale;
         const size = {width: peek.preferredWidth, height: inset + peek.preferredHeight, radius,
-            shoulder: gap === null ? PEEK_SHOULDER * scale : 0, gap: gap ?? undefined};
+            shoulder: gap === null ? Math.round(PEEK_SHOULDER * scale) : 0, gap: gap ?? undefined};
         peek.style = `padding-top: ${cssLength(inset / scale)};`;
         return size;
     }
@@ -3807,7 +3832,9 @@ export class Controller {
 
         this._settingsChanged.forEach(id => this._settings.disconnect(id));
         Main.layoutManager.disconnect(this._monitorsChanged);
-        this._panelBoxesChanged.forEach(([box, id]) => box.disconnect(id));
+        for (const [source, id] of this._panelBoxesChanged ?? [])
+            source.disconnect(id);
+        this._panelBoxesChanged = [];
         this._releaseScanout();
         this._osd.destroy();
         this._keyboard.destroy();
@@ -3888,7 +3915,8 @@ export class Controller {
         this._settingsChanged?.forEach(id => this._settings.disconnect(id));
         if (this._monitorsChanged)
             Main.layoutManager.disconnect(this._monitorsChanged);
-        this._panelBoxesChanged?.forEach(([box, id]) => box.disconnect(id));
+        for (const [source, id] of this._panelBoxesChanged ?? [])
+            source.disconnect(id);
         this._releaseScanout();
         for (const part of [this._osd, this._keyboard, this._reminders, this._installedApps])
             part?.destroy();

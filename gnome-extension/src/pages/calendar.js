@@ -10,12 +10,11 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {REMINDER_LATE_MS, alarmKey, alarmsDone, nextEventAlarm, nextWholeHour, parseReminderId, spanOf, standsInFor,
-    suggestedTimes} from '../calendarRules.js';
-import {VERTICAL, cssLength, iconSize, onUiScale, px, uiScale} from '../compat.js';
+import {REMINDER_LATE_MS, matchesDesktopCalendarEvent, occurrenceKey, parseReminderId, spanOf, standsInFor} from '../calendarRules.js';
+import {activeGoogleAccount, selectedGoogleEvents, showGoogleConnectAction} from '../googleAccountRules.js';
+import {VERTICAL, iconSize, onUiScale, px} from '../compat.js';
 import * as Format from '../format.js';
-import {MonthGrid, addDays, busyDays, dayKey, startOfDay} from '../monthGrid.js';
-import {Lines, icon, iconButton, label, setEnabled, wrapLines} from '../widgets.js';
+import {icon, iconButton, label, onHover, underGear} from '../widgets.js';
 import * as WorldClocks from '../worldClocks.js';
 import {Page} from './page.js';
 
@@ -79,6 +78,21 @@ function rgbOf(hex) {
 function atTime(day, time) {
     const [hours, minutes] = time.split(':').map(Number);
     return new Date(day.getFullYear(), day.getMonth(), day.getDate(), hours, minutes);
+}
+
+/** A Google start/end: RFC 3339 when timed, or a date interpreted in the desktop's local zone. */
+function googleDate(value, allDay) {
+    if (!allDay)
+        return new Date(value);
+    const [year, month, day] = value.split('-').map(Number);
+    return new Date(year, month - 1, day);
+}
+
+function googleColor(value) {
+    const match = /^#?([0-9a-f]{6})$/i.exec(value ?? '');
+    if (!match)
+        return SYSTEM_COLOR;
+    return [0, 2, 4].map(offset => Number.parseInt(match[1].slice(offset, offset + 2), 16));
 }
 
 /** Whether two of a day's events are one: the same title at the same time, or both all day. */
@@ -162,31 +176,13 @@ export const CalendarPage = GObject.registerClass({
         this._pending = [];
         /** Whether the list shows where new events go, in place of the events. */
         this._picking = false;
-        this._quickTime = null;
-        this._editingTime = false;
-        this._formKind = null;
+        this._googleAccounts = [];
+        this._googleCalendars = [];
+        this._googleEvents = [];
+        this._googleSyncStatus = [];
 
-        /** CSS px the page asks for past its size's height for the time picker and the title's 2nd line (see
-         * `_syncExtraHeight`). */
-        this._timeExtra = 0;
-        /** The title as last kept (see `_fitTitle`), and the width its lines were counted at. */
-        this._title = '';
-        /** Stage px past the day's last row, so the list can start on a row when scrolled (see `_scrollTo`). */
-        this._listRoom = 0;
-        /** Whether something typed was refused for a 3rd line, so nothing more is taken (see `_fitTitle`). */
-        this._titleFull = false;
-        this._titleWidth = 0;
-        /** The title's width with no time being set, stage px: its narrowest, where its 2 lines are counted. */
-        this._narrowTitle = 0;
-        /** The title's height while it takes 2 lines, stage px; -1 on one line (see `_syncTitleHeight`). */
-        this._titleHeight = -1;
-        /** Whether the width was last measured with a time being set, and the title's room then (stage px). */
-        this._wide = false;
-        this._wideField = 0;
-        /** The width the page needs, stage px (see `_syncNeededWidth`); null till measured. */
-        this._neededWidth = null;
-        this.add_child(this._monthColumn = this._buildMonth());
-        this.add_child(this._agenda = this._buildAgenda());
+        this.add_child(this._buildMonth());
+        this.add_child(this._buildAgenda());
         this._targetChanged = settings.connect('changed::event-calendar', () => this._syncTarget());
         this.connect('destroy', () => settings.disconnect(this._targetChanged));
         this._loadCalendars();
@@ -204,10 +200,32 @@ export const CalendarPage = GObject.registerClass({
             this._refresh();
             this._scheduleAlarm();
         });
+        this.watch(['googleAccounts', 'googleActiveAccountId', 'googleAuthenticationStatus'], () => {
+            this._readGoogleData();
+            this._syncGoogleStatus();
+            this._refresh();
+            this._scheduleAlarm();
+            this._requestGoogleSync();
+        });
+        this.watch(['googleCalendars', 'googleEvents'], () => {
+            this._readGoogleData();
+            this._syncGoogleStatus();
+            this._shownAgenda = this._shownMonth = null;
+            this._refresh();
+            this._scheduleAlarm();
+        });
+        this.watch(['googleSyncStatus'], () => {
+            this._readGoogleData();
+            this._syncGoogleStatus();
+        });
         this.connect('destroy', () => this._unbindSource());
         /** How long before an event its alarm goes, in ms; 0: none. */
-        this._alarmLeadMs = null;
+        this._alarmLeadMs = 0;
+        this._readGoogleData();
+        this._syncGoogleStatus();
         this._refresh();
+        this._requestGoogleSync();
+        this._scheduleGoogleRefresh();
         // Another scale: the month and the day's list are made again at its size.
         onUiScale(this, () => {
             this._shownMonth = this._shownAgenda = null;
@@ -422,18 +440,36 @@ export const CalendarPage = GObject.registerClass({
             if (this._target.visible && this._target.hover)
                 this._setPicking(!this._picking);
         });
-        this._addRow = new St.BoxLayout({style_class: 'isle-cal-controls'});
-        this._addRow.add_child(this._entry);
-        this._clockButton = this._formButton('Time', () => this._pickTime(), {
-            glyph: 'isle-clock-symbolic', name: 'Pick event time',
+        column.add_child(this._entry);
+        this._googleStatus = new St.BoxLayout({style_class: 'isle-cal-google-status', visible: false});
+        this._googleStatusText = label('', 'isle-cal-google-status-text', {x_expand: true});
+        this._googleStatus.add_child(this._googleStatusText);
+        this._googleConnectButton = new St.Button({
+            label: 'Connect Google Account',
+            style_class: 'isle-cal-accounts',
+            can_focus: true,
+            visible: false,
+            accessible_name: 'Connect Google Account',
         });
-        this._addRow.add_child(this._clockButton);
-        // There from the start, dimmed until there is a title: what saves the line is never a guess.
-        this._addButton = this._formButton('Add', () => this._add(), {name: 'Add event', primary: true});
-        setEnabled(this._addButton, false);
-        this._addRow.add_child(this._addButton);
-        column.add_child(this._addRow);
-        column.add_child(this._buildTimeEditor());
+        this._googleConnectButton.connect('clicked', async () => {
+            const auth = this.daemon.state.googleAuthenticationStatus;
+            if (auth?.state === 'pending') {
+                const {error} = await this.daemon.cancelGoogleAuthentication(auth.attempt_id);
+                if (error)
+                    this._googleStatusText.text = error;
+                return;
+            }
+            const account = activeGoogleAccount(
+                this._googleAccounts, this.daemon.state.googleActiveAccountId);
+            const {result, error} = await this.daemon.startGoogleAuthentication(
+                account && !account.connected ? account.id : null);
+            if (error)
+                this._googleStatusText.text = error;
+            else if (!result)
+                this._googleStatusText.text = 'The Google account manager is unavailable.';
+        });
+        this._googleStatus.add_child(this._googleConnectButton);
+        column.add_child(this._googleStatus);
 
         const listArea = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true, y_expand: true});
         this._list = new St.BoxLayout({...VERTICAL, style_class: 'isle-cal-events'});
@@ -633,28 +669,103 @@ export const CalendarPage = GObject.registerClass({
         }
     }
 
+    _readGoogleData() {
+        this._googleAccounts = this.daemon.state.googleAccounts ?? [];
+        this._googleCalendars = this.daemon.state.googleCalendars ?? [];
+        this._googleEvents = this.daemon.state.googleEvents ?? [];
+        this._googleSyncStatus = this.daemon.state.googleSyncStatus ?? [];
+    }
+
+    _requestGoogleSync() {
+        const activeId = this.daemon.state.googleActiveAccountId;
+        if (!this._googleAccounts.some(account => account.id === activeId && account.connected))
+            return;
+        this.daemon.call('google', 'RefreshCalendars');
+    }
+
+    _scheduleGoogleRefresh() {
+        this.later('google-refresh', 15 * 60 * 1000, () => {
+            this._requestGoogleSync();
+            this._scheduleGoogleRefresh();
+        }, {keep: true});
+    }
+
+    _syncGoogleStatus() {
+        const activeId = this.daemon.state.googleActiveAccountId;
+        const account = activeGoogleAccount(this._googleAccounts, activeId);
+        const auth = this.daemon.state.googleAuthenticationStatus;
+        let text = '';
+        if (auth?.state === 'pending') {
+            text = 'Waiting for Google authorization…';
+        } else if (['failed', 'cancelled'].includes(auth?.state)) {
+            text = auth.message || 'Google authorization did not complete.';
+        } else if (account && !account.connected) {
+            text = 'Google disconnected · cached events remain available';
+        } else if (account?.connected) {
+            const status = this._googleSyncStatus.find(item => item.account_id === account.id);
+            const failure = status && ['error', 'needs_reauthorization'].includes(status.state) && status.error
+                ? status : null;
+            if (failure) {
+                text = `Google Calendar · ${failure.error}`;
+            } else if (status?.state === 'syncing') {
+                text = 'Syncing Google calendars…';
+            }
+        }
+        this._googleStatusText.text = text;
+        this._googleConnectButton.visible = showGoogleConnectAction(account, auth);
+        this._googleConnectButton.label = auth?.state === 'pending'
+            ? 'Cancel sign-in' : account ? 'Reconnect Google Account' : 'Connect Google Account';
+        this._googleConnectButton.accessible_name = this._googleConnectButton.label;
+        this._googleStatus.visible = Boolean(text || this._googleConnectButton.visible);
+    }
+
+    _googleEventsIn(begin, end) {
+        const activeId = this.daemon.state.googleActiveAccountId;
+        if (!activeId)
+            return [];
+        return selectedGoogleEvents(this._googleEvents, this._googleCalendars, activeId)
+            .map(event => {
+                const start = googleDate(event.start, event.all_day);
+                const finish = googleDate(event.end, event.all_day);
+                const calendar = this._googleCalendars.find(item =>
+                    item.account_id === event.account_id && item.id === event.calendar_id);
+                return {
+                    id: `google:${event.account_id}:${event.calendar_id}:${event.id}:${event.original_start ?? event.start}`,
+                    title: event.title || 'Untitled',
+                    start,
+                    end: finish,
+                    allDay: event.all_day,
+                    color: googleColor(calendar?.background_color),
+                    ownId: null,
+                    google: true,
+                    googleEvent: event,
+                };
+            })
+            .filter(event => event.start < end && event.end > begin);
+    }
+
     // Events of a day, from both places
 
     /** `{title, start, end, allDay, color, ownId}` for each event on `day`, by time. */
     _eventsOn(day) {
         const begin = startOfDay(day);
         const end = addDays(begin, 1);
-        const events = this._systemEvents(begin, end).map(event => {
-            // GNOME's id contains the calendar UID, event UID and recurrence ID.
-            const [source, uid, recurrence] = event.id?.split('\n') ?? [];
-            const calendar = this._calendars.find(item => item.uid === source);
-            return {
-                id: event.id ?? null,
-                title: event.summary || 'Untitled',
-                start: event.date,
-                end: event.end,
-                allDay: +event.date === +startOfDay(event.date) && +event.end > +event.date &&
-                    +event.end === +startOfDay(event.end),
-                color: this._colors.get(source) ?? SYSTEM_COLOR,
-                ownId: null,
-                desktop: calendar && uid && !recurrence ? {source, uid, name: calendar.name} : null,
-            };
-        });
+        const desktopEvents = this._systemEvents(begin, end);
+        const events = desktopEvents.map(event => ({
+            id: event.id ?? null,
+            title: event.summary || 'Untitled',
+            start: event.date,
+            end: event.end,
+            allDay: event.date <= begin && event.end >= end,
+            // GNOME's id: the calendar, the event and its recurrence, a line each.
+            color: this._colors.get(event.id?.split('\n')[0]) ?? SYSTEM_COLOR,
+            ownId: null,
+        }));
+        for (const event of this._googleEventsIn(begin, end)) {
+            if (desktopEvents.some(desktop => matchesDesktopCalendarEvent(event.googleEvent, desktop)))
+                continue;
+            events.push(event);
+        }
         const key = dayKey(day);
         for (const event of this.daemon.state.events ?? []) {
             if (event.date !== key)
@@ -684,9 +795,30 @@ export const CalendarPage = GObject.registerClass({
         return events.sort((a, b) => (b.allDay - a.allDay) || (a.start - b.start));
     }
 
-    /** The days of the month shown that have events, as day numbers. */
-    busyDays(month) {
-        return busyDays(month, (begin, end) => this._systemEvents(begin, end), this.daemon.state.events);
+    /** The days of `month` that have events, as day numbers. `month` defaults to the page's shown month. */
+    busyDays(month = this._month) {
+        // Read afresh: Home's card asks before this page's watchers may have run for the change.
+        this._readGoogleData();
+        const begin = month;
+        const end = new Date(begin.getFullYear(), begin.getMonth() + 1, 1);
+        const busy = new Set();
+        for (const event of this._systemEvents(begin, end)) {
+            // Each day the event touches, within the month.
+            for (let day = startOfDay(event.date < begin ? begin : event.date);
+                day < end && day < event.end; day = addDays(day, 1))
+                busy.add(day.getDate());
+        }
+        for (const event of this._googleEventsIn(begin, end)) {
+            for (let day = startOfDay(event.start < begin ? begin : event.start);
+                day < end && day < event.end; day = addDays(day, 1))
+                busy.add(day.getDate());
+        }
+        const prefix = dayKey(begin).slice(0, 8);
+        for (const event of this.daemon.state.events ?? []) {
+            if (event.date.startsWith(prefix))
+                busy.add(Number(event.date.slice(8)));
+        }
+        return busy;
     }
 
     // Showing
@@ -737,7 +869,7 @@ export const CalendarPage = GObject.registerClass({
             return; // drawn when the page opens
         // Redrawn only when what it shows changed: opening the page, or the desktop's calendars
         // answering again with the same events, must not rebuild it while it slides in.
-        const busy = this.busyDays(this._month);
+        const busy = this.busyDays();
         const month = JSON.stringify([this._today.getTime(), this._month.getTime(), [...busy]]);
         if (month !== this._shownMonth) {
             this._shownMonth = month;
@@ -752,8 +884,8 @@ export const CalendarPage = GObject.registerClass({
         const agenda = JSON.stringify([
             this._selected.getTime(),
             Format.uses12Hour(),
-            events.map(e => [e.title, +e.start, +e.end, e.allDay, e.ownId, !e.allDay && (e.end ?? e.start) < now,
-                cssColor(e.color), Boolean(e.pending), Boolean(e.waiting), e.id, e.desktop?.name]),
+            events.map(e => [e.id, e.title, +e.start, +e.end, e.allDay, e.ownId, !e.allDay && (e.end ?? e.start) < now,
+                cssColor(e.color), Boolean(e.pending), Boolean(e.waiting), Boolean(e.google)]),
         ]);
         if (agenda !== this._shownAgenda) {
             this._shownAgenda = agenda;
@@ -1134,7 +1266,8 @@ export const CalendarPage = GObject.registerClass({
 
     /** Where to add a calendar account, under "No events" while there is none at all. */
     _syncNoAccounts() {
-        this._noAccounts.visible = this._source?.hasCalendars === false && !this._calendars.length;
+        this._noAccounts.visible = this._source?.hasCalendars === false && !this._calendars.length &&
+            !this._googleAccounts.length;
     }
 
     /** The chip in the field, shown once there is a calendar to pick besides Isle's own. */
@@ -1212,9 +1345,11 @@ export const CalendarPage = GObject.registerClass({
         return row;
     }
 
-    /** A row with its calendar colour, title, time and any actions its calendar allows. */
-    _eventRow(event, now, hasActions, hasEdits) {
-        const row = new EventRow({style_class: 'isle-cal-event', reactive: event.ownId !== null});
+    /** A row: its calendar's colour as a dot, title, time, and × for Isle's own. */
+    _eventRow(event, now, removable) {
+        // Only Isle's own events take the pointer (for ×); the desktop's calendars' are to read, not open.
+        const row = new St.BoxLayout({style_class: `isle-cal-event${event.google ? ' google' : ''}`,
+            reactive: event.ownId !== null, accessible_name: event.google ? `${event.title}, Google Calendar` : event.title});
         // Finished ones recede; one just added is faint until its calendar has it.
         const over = !event.allDay && (event.end ?? event.start) < now;
         if (event.pending)
@@ -1692,6 +1827,8 @@ export const CalendarPage = GObject.registerClass({
         this._bindSource();
         this._loadCalendars();
         this._tickWorld();
+        this._requestGoogleSync();
+        this._scheduleGoogleRefresh();
         if (!this._followToday()) {
             this._requestRange();
             this._refresh();

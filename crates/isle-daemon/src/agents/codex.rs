@@ -10,8 +10,20 @@ use super::file;
 use super::json_hooks::{self, Spec};
 use crate::assistant::Installed;
 
+#[cfg(feature = "bhuvi")]
+const HOOK_FLAG: &str = "--bhuvi-agent-hook";
+#[cfg(not(feature = "bhuvi"))]
+const HOOK_FLAG: &str = "--agent-hook";
+
 /// The hook events Isle listens to (isle-core's, the same on Windows); an approval waits for the user's answer
 /// up to ten minutes.
+#[cfg(feature = "bhuvi")]
+pub const SPEC: Spec = Spec {
+    events: isle_core::agents::hooks::CODEX.events,
+    mark: "--bhuvi-agent-hook codex",
+    retired: isle_core::agents::hooks::CODEX.retired,
+};
+#[cfg(not(feature = "bhuvi"))]
 pub const SPEC: Spec = isle_core::agents::hooks::CODEX;
 /// The first Codex with hooks.
 const HOOKS_SINCE: (u32, u32) = (0, 124);
@@ -88,12 +100,12 @@ fn words(item: &Item) -> Vec<&str> {
 fn is_ours(item: &Item) -> bool {
     words(item)
         .windows(2)
-        .any(|pair| pair == ["--agent-hook", "codex"])
+        .any(|pair| pair == [HOOK_FLAG, "codex"])
 }
 
 /// Isle's `notify` command line.
 fn notify(isled: &str) -> Array {
-    Array::from_iter([isled, "--agent-hook", "codex"])
+    Array::from_iter([isled, HOOK_FLAG, "codex"])
 }
 
 /// Whether Codex notifies Isle.
@@ -112,7 +124,8 @@ fn install_notify(path: &Path, isled: &str) -> anyhow::Result<()> {
     match config.get("notify") {
         // Isle's, but maybe another isled's: pointed at this one.
         Some(item) if is_ours(item) => {
-            if words(item) == [isled, "--agent-hook", "codex"] {
+            let expected = [isled, HOOK_FLAG, "codex"];
+            if words(item) == expected {
                 return Ok(());
             }
         }
@@ -159,7 +172,14 @@ mod tests {
     use super::*;
     use crate::agents::file::tests::scratch;
 
+    #[cfg(feature = "bhuvi")]
+    const ISLED: &str = "/usr/bin/isled-bhuvi";
+    #[cfg(not(feature = "bhuvi"))]
     const ISLED: &str = "/usr/bin/isled";
+    #[cfg(feature = "bhuvi")]
+    const HOME_ISLED: &str = "/home/a b/.local/bin/isled-bhuvi";
+    #[cfg(not(feature = "bhuvi"))]
+    const HOME_ISLED: &str = "/home/a b/.local/bin/isled";
 
     #[test]
     fn reads_codexs_version() {
@@ -181,7 +201,9 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert_eq!(
             text,
-            "# My Codex\nmodel = \"gpt-5\"  # the best\nnotify = [\"/usr/bin/isled\", \"--agent-hook\", \"codex\"]\n\n[projects.\"/home/a\"]\ntrust_level = \"trusted\"\n"
+            format!(
+                "# My Codex\nmodel = \"gpt-5\"  # the best\nnotify = [\"{ISLED}\", \"{HOOK_FLAG}\", \"codex\"]\n\n[projects.\"/home/a\"]\ntrust_level = \"trusted\"\n"
+            )
         );
         assert_eq!(
             fs::read_to_string(file::sibling(&path, ".isle-backup")).unwrap(),
@@ -218,16 +240,16 @@ mod tests {
     fn a_missing_config_is_made_with_one_line() {
         let dir = scratch("codex-new");
         let path = dir.join("codex/config.toml");
-        install_notify(&path, "/home/a b/.local/bin/isled").unwrap();
+        install_notify(&path, HOME_ISLED).unwrap();
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
-            "notify = [\"/home/a b/.local/bin/isled\", \"--agent-hook\", \"codex\"]\n"
+            format!("notify = [\"{HOME_ISLED}\", \"{HOOK_FLAG}\", \"codex\"]\n")
         );
         // Another isled's entry is Isle's too: pointed at this one.
         install_notify(&path, ISLED).unwrap();
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
-            "notify = [\"/usr/bin/isled\", \"--agent-hook\", \"codex\"]\n"
+            format!("notify = [\"{ISLED}\", \"{HOOK_FLAG}\", \"codex\"]\n")
         );
         fs::remove_dir_all(dir).unwrap();
     }

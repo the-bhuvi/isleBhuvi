@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=dev.bhuvi.IsleBhuvi.Daemon
+Exec=@BINDIR@/isled-bhuvi
+SystemdService=isled-bhuvi.service

@@ -7,8 +7,8 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {VERTICAL, px} from '../compat.js';
-import {BATTERY_SIZES, LOW_BATTERY, shownPercent} from '../batteryRules.js';
-import {BatteryPill, deviceIcon, icon, label} from '../widgets.js';
+import {deviceIcon, icon, label} from '../widgets.js';
+import {LOW_BATTERY} from '../batteryRules.js';
 import {Page} from './page.js';
 
 /** Sizes in CSS pixels (see `px`): the room between cards, and the page's own top padding (`.isle-page`). */
