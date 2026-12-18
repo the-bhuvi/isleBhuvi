@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Small building blocks shared by the island's views.
-
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import GdkPixbuf from 'gi://GdkPixbuf';
@@ -191,6 +189,20 @@ class Lines extends St.Bin {
         return [height, height];
     }
 
+    /** How many lines `words` take at `width` stage px, wrapped as the label wraps them. */
+    _lineCount(words, width) {
+        const text = this.child.clutter_text;
+        // A copy of its own layout: its type and attributes at the display's scale, as the label lays it out (one made
+        // from the font's name at scale 1 could wrap a line that fits only just).
+        const layout = text.get_layout().copy();
+        layout.set_text(words, -1);
+        layout.set_ellipsize(Pango.EllipsizeMode.NONE);
+        layout.set_height(-1);
+        layout.set_wrap(Pango.WrapMode.WORD_CHAR);
+        layout.set_width(Math.floor(width * text.get_resource_scale() * Pango.SCALE));
+        return layout.get_line_count();
+    }
+
     /** The label gets all of it: given that height, it wraps and ellipsizes to fill it. */
     vfunc_allocate(box) {
         this.set_allocation(box);
@@ -297,8 +309,7 @@ export function iconButton(iconName, styleClass, onClick, {size = 16, accessible
 const GEAR_ICON = 15;
 
 /** Centres `button`, the last on a page's right edge, under the header's gear, whose icon ends on that edge: a
- * button wider than that icon hangs past the edge by half the difference, so every page's last icon and the gear
- * share one middle, down the island. `when` (optional) says whether it is the last just now. */
+ * button wider than that icon hangs past the edge by half the difference. */
 export function underGear(button, when = () => true) {
     const hang = () => {
         // Not measured before it is on the stage (St can't style it there): its first width, laid out, comes later.
@@ -813,6 +824,9 @@ class Bar extends St.Widget {
     }
 });
 
+/** One bar's width, as the stylesheet's `.isle-bar` has it (CSS px). */
+const BAR_WIDTH = 3;
+
 /** Equaliser bars that dance while music plays. */
 
 /** One bar's width, as the stylesheet's `.isle-bar` has it (CSS px). */
@@ -1211,7 +1225,7 @@ class Picture extends St.DrawingArea {
         const cr = this.get_context();
         const [width, height] = this.get_surface_size();
         const surface = this._surface;
-        if (surface && width > 0 && height > 0) {
+        if (surface && width > 0 && height > 0 && this._frame.get_stage()) {
             const node = this._frame.get_theme_node();
             const [scaleX, scaleY] = backgroundScale(this._size, width, height, surface.getWidth(), surface.getHeight(), uiScale());
             const x = (width - surface.getWidth() * scaleX) / 2;

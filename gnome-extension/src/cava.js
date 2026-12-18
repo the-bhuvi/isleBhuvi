@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Cava (https://github.com/karlstav/cava) listens to what the computer plays and prints how loud each band is;
-// Isle runs it only while the seekbar's wave is on show and a song plays, and moves the wave with it. Nothing of
-// cava is installed or changed: it must be there already. After @ProMaster420's cava code for Isle (#70).
-
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
@@ -15,11 +11,6 @@ const FAILED_PAUSE_MS = 60 * 1000;
 
 /** The sound servers cava may listen to, in the order tried: a cava built without PipeWire ends at once on it. */
 const METHODS = ['pipewire', 'pulse'];
-
-/** Whether cava is installed (in the shell's PATH). */
-export function cavaInstalled() {
-    return GLib.find_program_in_path('cava') !== null;
-}
 
 /** Runs cava while wanted and tells each frame (levels 0..1, see cavaCore.js) to `onFrame`, and `null` when it
  * stops. It tries PipeWire, then PulseAudio; one that gave nothing is not run again for a minute. */

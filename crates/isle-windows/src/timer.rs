@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The focus timer on Windows: `isle-core`'s Pomodoro (the same as isled's on Linux), its lengths and its progress
-//! saved beside Settings (`timer.json`), so a running or paused session outlives a restart, and the words the
-//! island shows for it (the Timer page's, timer.js; its alerts', alerts.js).
-
 use std::path::Path;
 
 use isle_core::pomodoro::{Phase, Pomodoro, PomodoroConfig, PomodoroView, TimerState, Transition};
@@ -130,9 +126,7 @@ pub struct Timer {
 }
 
 impl Timer {
-    /// The timer as saved at `path`, or a fresh one; and whether it was read whole (or there was none). A file that
-    /// isn't the timer is moved aside to `timer.json.corrupt`, so the lengths it held are not lost to the next save;
-    /// one there but unreadable is never saved over.
+    /// The timer as saved at `path`, or a fresh one; and whether it was read whole (or there was none).
     pub fn load(path: &Path) -> (Self, bool) {
         let (mut saved, writable, whole): (Saved, bool, bool) = match std::fs::read(path) {
             Ok(bytes) => match serde_json::from_slice(&bytes) {
@@ -294,6 +288,15 @@ pub fn remaining(view: &PomodoroView, now_ms: i64) -> i64 {
         (true, Some(ends)) => (ends - now_ms).max(0),
         _ => view.remaining_ms,
     }
+}
+
+/// The closed island's minutes left beside the ring of a timer alone (compact.js's `_refreshRing`): whole minutes,
+/// rounded up ("1m" in the last minute); and how long until they change, while it runs (just after, as GNOME's 50 ms).
+pub fn minutes_left(view: &PomodoroView, now_ms: i64) -> (String, Option<i64>) {
+    let left = remaining(view, now_ms);
+    let minutes = format!("{}m", (left + 59_999) / 60_000);
+    let next = (view.running && left > 0).then(|| (left - 1) % 60_000 + 1 + 50);
+    (minutes, next)
 }
 
 /// "25:00", "4:59", "1:00:00": to the nearest second (format.js's `duration`).
@@ -469,5 +472,32 @@ mod tests {
         let (title, _, button) = finished(transition, &timer.view(25 * 60_000));
         assert_eq!(title, "Focus session done");
         assert_eq!(button, Some("Start break"));
+    }
+
+    #[test]
+    fn the_closed_island_counts_whole_minutes_up() {
+        let view = |running: bool, left: i64| PomodoroView {
+            phase: Phase::Focus,
+            running,
+            ends_at_ms: running.then_some(left),
+            started_at_ms: Some(0),
+            remaining_ms: left,
+            duration_ms: 25 * 60_000,
+            completed_sessions: 0,
+            sessions_before_long_break: 4,
+        };
+        // 24:59 left is "25m", a minute on the dot "1m", its last second "1m", none left "0m".
+        assert_eq!(minutes_left(&view(true, 24 * 60_000 + 59_000), 0).0, "25m");
+        assert_eq!(minutes_left(&view(true, 60_000), 0).0, "1m");
+        assert_eq!(minutes_left(&view(true, 1_000), 0).0, "1m");
+        assert_eq!(minutes_left(&view(true, 0), 0).0, "0m");
+        // Running: they change just after the next whole minute left; paused, never.
+        assert_eq!(minutes_left(&view(true, 90_000), 0).1, Some(30_050));
+        assert_eq!(minutes_left(&view(true, 60_000), 0).1, Some(60_050));
+        assert_eq!(minutes_left(&view(true, 90_000), 30_050).0, "1m");
+        assert_eq!(
+            minutes_left(&view(false, 90_000), 0),
+            ("2m".to_owned(), None)
+        );
     }
 }

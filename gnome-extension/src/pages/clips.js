@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Cards for the Shelf page's Clipboard tab, pinned first, then newest. Click to copy; on hover: pin,
-// a hand-off (text to Tasks, images and files to Files) and ×. The keyboard can select and paste.
-
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
@@ -296,7 +293,7 @@ export const ClipsView = GObject.registerClass({
         } else if (this._off) {
             this._emptyIcon.gicon = icon('isle-clipboard');
             this._emptyTitle.text = 'Clipboard history is off';
-            this._emptyHint.text = 'Turn it on in Isle’s settings';
+            this._emptyHint.text = 'Turn it on in Settings → Pages → Clipboard';
         } else {
             this._emptyIcon.gicon = icon('isle-clipboard');
             this._emptyTitle.text = 'Nothing copied yet';

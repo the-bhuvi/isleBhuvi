@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Isle's requests on Windows, for the lyrics and the AI plans' usage: a GET with WinRT's HttpClient, on the thread
-//! that asks (never the island's), carrying the headers given and nothing else. No cookies are kept or sent, no
-//! answer is cached (a sign-in's token rides on some), and Windows never asks for a password of its own: as isled's
-//! requests (crates/isle-daemon/src/http.rs). Each waits at most its time, then is cancelled.
-
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
@@ -23,13 +18,14 @@ use crate::fetch::{self, MOST_BODY};
 /// A body is read this much at a time.
 const PIECE: u32 = 64 * 1024;
 
-/// A server's answer: its status, its body as text, and how long it asks to wait before the next (Retry-After, in
-/// seconds), if it says.
+/// A server's answer: its status, its body as text, how long it asks to wait before the next (Retry-After, in
+/// seconds), if it says, and whether GitHub turned it away for its rate limit (until when: `rate_limited`).
 #[derive(Debug, Clone)]
 pub struct Reply {
     pub status: u16,
     pub body: String,
     pub retry_after: Option<u64>,
+    pub limited: Option<u64>,
 }
 
 impl Reply {
@@ -64,8 +60,7 @@ fn made(redirects: bool) -> Option<HttpClient> {
 }
 
 /// GETs `url` with `headers`; `Err` when no answer came within `timeout` (offline, a name not found, a server that
-/// never answers), or its body is larger than any of these answers is (`fetch::MOST_BODY`). An answer with an error
-/// status is still an answer. Its body is read as UTF-8, as every server asked writes it.
+/// never answers), or its body is larger than any of these answers is (`fetch::MOST_BODY`).
 pub fn get(
     client: &HttpClient,
     url: &str,
@@ -97,6 +92,18 @@ pub fn get(
         .and_then(|after| after.Delta().ok())
         .and_then(|delta| delta.Value().ok())
         .map(|span| u64::try_from(span.duration / 10_000_000).unwrap_or(0));
+    let header = |name: &str| {
+        response
+            .Headers()
+            .and_then(|headers| headers.Lookup(&HSTRING::from(name)))
+            .ok()
+            .map(|value| value.to_string_lossy())
+    };
+    let limited = crate::updating::rate_limited(
+        status,
+        header("x-ratelimit-remaining").as_deref(),
+        header("x-ratelimit-reset").as_deref(),
+    );
     let content = response.Content().map_err(|_| ())?;
     let stated = content
         .Headers()
@@ -135,6 +142,7 @@ pub fn get(
         status,
         body,
         retry_after,
+        limited,
     })
 }
 

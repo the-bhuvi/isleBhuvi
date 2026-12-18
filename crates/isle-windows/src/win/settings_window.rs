@@ -1,16 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Isle's Settings on Windows, laid out as Windows 11's own Settings: its sections listed on the left, the chosen
-//! one's settings on the right in groups of rows (`panel.rs` says which). Windows' Mica behind it, its title bar, its
-//! light or dark mode and its accent colour (high contrast's colours when that is on); Windows' own text (Segoe UI
-//! Variable) and menus. Drawn by the compositor as the island is, and only when something in it changes.
-//!
-//! The keyboard works as in Windows' Settings: Tab and Shift+Tab go from the list of sections to each row and link,
-//! the arrows move within the list or between rows (and set the slider), Space or Enter use what has the focus,
-//! Page Up, Page Down, Home and End scroll; the focus is ringed as Windows rings it, once a key has been used.
-//! Where it was, and how big, is kept for the next time it opens.
-
 use std::cell::RefCell;
 use std::path::Path;
 
@@ -55,9 +45,8 @@ use super::text::Texts;
 use crate::panel::{self, Control, Key, SECTIONS, Section, Tiles, Value};
 use crate::settings::{Look, Settings, Shape};
 
-/// Its measures, in pixels at 96 DPI, compact as GNOME's preferences are: the list of sections, its items and the
-/// gap between them; the page's room (from the list, its right, its top, and its widest); a group's rows in one
-/// card, each this tall with this much room at its ends, the card's corners; and the controls.
+/// Its measures, in pixels at 96 DPI, compact as GNOME's preferences are: the list of sections, its items and the gap
+/// between them; the page's room (from the list, its right, its top, and its widest); a group's rows in one card.
 const NAV_WIDTH: f64 = 208.0;
 const NAV_ITEM: f64 = 34.0;
 const NAV_GAP: f64 = 2.0;
@@ -87,9 +76,7 @@ const CARD_RADIUS: f64 = 6.0;
 const TITLE_ROOM: f64 = 44.0;
 const HEADING_ROOM: f64 = 30.0;
 const GROUP_GAP: f64 = 18.0;
-/// A picker's row: its words over its tiles (PICKER_HEAD), and room under them. An island's tile (a look, a shape,
-/// a size) is a picture of it at the top of a screen with its name under it; the assistant's, the bot alone; the
-/// gap between tiles of each.
+/// A picker's row: its words over its tiles (PICKER_HEAD), and room under them.
 const PICKER_HEAD: f64 = 52.0;
 const PICKER_FOOT: f64 = 14.0;
 const ISLAND_TILE: (f64, f64) = (132.0, 86.0);
@@ -141,6 +128,20 @@ struct Palette {
     /// The focus ring's outer and inner lines (Windows 11's: the text's colour, then the window's).
     focus: D2D1_COLOR_F,
     focus_inner: D2D1_COLOR_F,
+}
+
+impl Palette {
+    /// A greyed row's (one that can't be changed now, as GTK's insensitive rows): its words and its control faded.
+    fn greyed(self) -> Palette {
+        let faded = |c: D2D1_COLOR_F| D2D1_COLOR_F { a: c.a * 0.4, ..c };
+        Palette {
+            text: faded(self.text),
+            secondary: faded(self.secondary),
+            accent: faded(self.accent),
+            on_accent: faded(self.on_accent),
+            ..self
+        }
+    }
 }
 
 fn palette(dark: bool, accent: D2D1_COLOR_F) -> Palette {
@@ -265,9 +266,8 @@ pub struct SettingsWindow {
     /// far down the thumb it was taken.
     bar_hot: bool,
     bar_held: Option<f64>,
-    /// The shortcut being set (a recorder clicked): the next keys pressed are it; what was wrong with the last
-    /// keys pressed, shown in its row meanwhile. While it records, Isle's own shortcuts are let go, so pressing
-    /// one of them reaches Settings.
+    /// The shortcut being set (a recorder clicked): the next keys pressed are it; what was wrong with the last keys
+    /// pressed, shown in its row meanwhile.
     pub recording: Option<Key>,
     /// Each About link's words' width as last drawn: a click counts on the words alone.
     link_widths: RefCell<Vec<f64>>,
@@ -317,9 +317,12 @@ fn row_icon(key: Key) -> (&'static str, bool) {
         Key::AgentCodex => ("isle-openai", true),
         Key::Look => symbolic("isle-image"),
         Key::GlassTint | Key::TopBar => symbolic("isle-sun-symbolic"),
-        Key::Shape | Key::IslandMonitor | Key::ReserveTop => symbolic("isle-display-symbolic"),
+        Key::Shape | Key::IslandMonitor | Key::ReserveTop | Key::SplitPills => {
+            symbolic("isle-display-symbolic")
+        }
         Key::UseSelection => symbolic("isle-text"),
         Key::ClockFormat
+        | Key::ClockSeconds
         | Key::ShowAmPm
         | Key::IslandClock
         | Key::HoverDelay
@@ -331,7 +334,9 @@ fn row_icon(key: Key) -> (&'static str, bool) {
         Key::HideInFullscreen => symbolic("isle-gamepad-symbolic"),
         Key::StartWithWindows => symbolic("isle-laptop-symbolic"),
         Key::SongTitle | Key::TrackPeek | Key::SeekbarWave => symbolic("isle-music"),
-        Key::AutoHide | Key::RevealInFullscreen => symbolic("isle-chevron-up-symbolic"),
+        Key::AutoHide | Key::SmallTab | Key::RevealInFullscreen => {
+            symbolic("isle-chevron-up-symbolic")
+        }
         Key::AlertsOverFullscreen | Key::CallPreview | Key::HideFromCapture => {
             symbolic("isle-video-symbolic")
         }
@@ -367,7 +372,16 @@ fn row_icon(key: Key) -> (&'static str, bool) {
         }
         Key::BotShape => symbolic("isle-image"),
         Key::BotColor | Key::BotGlow => symbolic("isle-sun-symbolic"),
+        Key::TallNotifications | Key::TallNotificationsFit => symbolic("isle-bell"),
+        Key::CaptureButton => symbolic("isle-capture"),
+        Key::IconOnlyTabs => symbolic("isle-apps"),
+        Key::HomeCardsNote => symbolic("isle-home"),
+        Key::HomeCard(name) => row_icon(panel::tab_key(name)),
         Key::PageTab(name) => symbolic(match name {
+            "apps" => "isle-apps",
+            "devices" => "isle-headphones",
+            "usage" => "isle-gauge",
+            "home" => "isle-home",
             "music" => "isle-music",
             "notifications" => "isle-bell",
             "focus" => "isle-timer",
@@ -813,6 +827,7 @@ impl SettingsWindow {
                     }
                 }
                 for (row, y) in rows {
+                    let enabled = panel::enabled(row.key, settings);
                     draw_row(
                         context,
                         graphics,
@@ -820,8 +835,8 @@ impl SettingsWindow {
                         *y,
                         &layout,
                         s,
-                        &ui,
-                        hover == Some(Spot::Row(row.key)),
+                        &if enabled { ui } else { ui.greyed() },
+                        enabled && hover == Some(Spot::Row(row.key)),
                         panel::value(row.key, settings, starts_with_windows),
                         &row_font,
                         &sub_font,
@@ -1163,6 +1178,8 @@ impl SettingsWindow {
                 .filter_map(|(_, _, link)| *link)
                 .nth(i)
                 .map_or(Asked::Nothing, Asked::Open),
+            // A greyed row (a Home card without its tab) takes no click and no key.
+            Spot::Row(key) if !panel::enabled(key, settings) => Asked::Nothing,
             Spot::Row(key) => {
                 let layout = self.layout(settings);
                 let Some((row, row_y)) = layout
@@ -1432,9 +1449,8 @@ impl SettingsWindow {
         std::mem::take(&mut self.ringed) || recorded || asked
     }
 
-    /// A key pressed while a row asks its question (`asking`): Tab and the arrows go between its two buttons, Space
-    /// and Enter press the one with the focus (Cancel, until another is chosen), Esc cancels. Nothing else in the
-    /// window is reached meanwhile, as in Windows' own.
+    /// A key pressed while a row asks its question (`asking`): Tab and the arrows go between its two buttons, Space and
+    /// Enter press the one with the focus (Cancel, until another is chosen), Esc cancels.
     fn answer_key(
         &mut self,
         key: Key,
@@ -1855,8 +1871,7 @@ fn ring(context: &ID2D1DeviceContext5, rect: [f64; 4], radius: f64, ui: &Palette
 }
 
 /// One of a picker's tiles (`tiles`, the `index`th, called `name`) in `rect`: a picture of the island at the top of a
-/// screen in that look, shape or size (the others as Settings has them), with its name; or the assistant in that
-/// shape or colour. The one chosen outlined in the accent, the one under the pointer lit.
+/// screen in that look, shape or size (the others as Settings has them), with its name.
 #[allow(clippy::too_many_arguments)]
 fn draw_tile(
     cx: &Cx,
@@ -2192,6 +2207,7 @@ fn draw_island(
         radius: if pill { body / 2.0 } else { 5.0 * s },
         shoulder: if pill { 0.0 } else { 3.5 * s },
         pill: pill.then_some((gap, body / 2.0)),
+        split: None,
     };
     unsafe {
         let mut before = Matrix3x2::default();
@@ -2286,7 +2302,9 @@ fn draw_row(
             text_width,
         ),
     ) {
-        let block = title.height + sub.height;
+        // A row with a title alone (a Home card's) has it in the row's middle.
+        let sub_height = if sub.width > 0.0 { sub.height } else { 0.0 };
+        let block = title.height + sub_height;
         // A picker's words over its tiles; else in the row's middle.
         let top = if picker {
             y + 12.0 * s

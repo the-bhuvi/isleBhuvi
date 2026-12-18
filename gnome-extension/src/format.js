@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Text formatting shared by the island's views.
-
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
@@ -11,18 +9,23 @@ let interfaceSettings = null;
 let clockFormat = 'system';
 // Settings → Show AM/PM: off, a 12-hour clock shows "8:40" alone.
 let showMeridiem = true;
+// Settings → Clock → Seconds: 'system' (as GNOME's clock), 'show' or 'hide'.
+let clockSeconds = 'system';
 
 /** Lets go of GNOME's settings once Isle is turned off; they are read again when needed. */
 export function release() {
     interfaceSettings = null;
     clockFormat = 'system';
     showMeridiem = true;
+    clockSeconds = 'system';
 }
 
-/** Isle's clock settings, as controller.js reads them: the format, and whether a 12-hour clock shows AM or PM. */
-export function setClockFormat(format, meridiem = true) {
+/** Isle's clock settings, as controller.js reads them: the format, whether a 12-hour clock shows AM or PM, and
+ * whether the clocks show seconds (`clock-seconds`). */
+export function setClockFormat(format, meridiem = true, seconds = 'system') {
     clockFormat = format;
     showMeridiem = meridiem;
+    clockSeconds = seconds;
 }
 
 /** Whether times show with a 12-hour clock: as Isle's setting says, else as GNOME's. */
@@ -33,11 +36,23 @@ export function uses12Hour() {
     return interfaceSettings.get_string('clock-format') === '12h';
 }
 
+/** Whether the clocks show seconds: as Isle's setting says, else as GNOME's (`gnomeShowsSeconds`). */
+export function showsSeconds() {
+    if (clockSeconds === 'show' || clockSeconds === 'hide')
+        return clockSeconds === 'show';
+    return gnomeShowsSeconds();
+}
+
+/** GNOME's own setting (Settings → System → Date & Time): with it on, GNOME's clock (wallClock.js) calls each second. */
+export function gnomeShowsSeconds() {
+    interfaceSettings ??= new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+    return interfaceSettings.get_boolean('clock-show-seconds');
+}
+
 /** The clock's two parts: {time: "14:05"} or, with a 12-hour clock, {time: "2:05", meridiem: "PM"} (none where the
- * language has no such word, or with Show AM/PM off). Two labels show them, the second smaller and dimmer (see
- * stylesheet.css). Times in lists keep AM or PM (`timeOfDay`): "8:00" alone there could be either. */
-export function clockParts(dateTime = GLib.DateTime.new_now_local(), twelveHour = uses12Hour()) {
-    const time = dateTime.format(twelveHour ? '%l:%M' : '%H:%M').trim();
+ * language has no such word, or with Show AM/PM off). */
+export function clockParts(dateTime = GLib.DateTime.new_now_local(), twelveHour = uses12Hour(), seconds = showsSeconds()) {
+    const time = dateTime.format(`${twelveHour ? '%l:%M' : '%H:%M'}${seconds ? ':%S' : ''}`).trim();
     const meridiem = twelveHour && showMeridiem ? dateTime.format('%p').trim() : '';
     return {time, meridiem};
 }
@@ -82,6 +97,13 @@ export function duration(ms) {
     return hours > 0
         ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}`
         : `${minutes}:${seconds}`;
+}
+
+/** A song's elapsed and remaining times as players show them: whole seconds gone ("0:59" until 1:00 is reached),
+ * and whole seconds left ("−0:00" only at the end); no time left without a length. */
+export function songTimes(positionMs, lengthMs) {
+    const elapsed = duration(Math.floor(positionMs / 1000) * 1000);
+    return [elapsed, lengthMs > 0 ? `\u2212${duration(Math.ceil((lengthMs - positionMs) / 1000) * 1000)}` : ''];
 }
 
 /** How long ago a GLib.DateTime was: "now", "5m", "2h", or "Mon". */

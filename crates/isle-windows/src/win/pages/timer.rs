@@ -1,14 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Timer page (gnome-extension/src/pages/timer.js): a ring with the time left and the phase inside it, the
-//! lengths of work and break as steppers, and Reset and Start (Pause, Resume) at the right.
-//!
-//! Everything else the timer can be set to is on the page too, a press on "More" away (GNOME keeps it in its
-//! Settings; on Windows the page that counts is where its lengths are set): the long break, how many sessions come
-//! before it, and whether breaks and focus sessions start on their own. Each number is a field: pressed, it is
-//! typed in (digits, Enter or a press elsewhere keeps it within its limits, Esc puts it back).
-
 use isle_core::pomodoro::{Phase, PomodoroConfig, PomodoroView};
 
 use super::{Action, Cx, HOVER, Rect, mix};
@@ -30,17 +22,16 @@ const RESET_PADDING: f64 = 10.0;
 const START_PADDING: (f64, f64) = (8.0, 18.0);
 const START_ICON: f64 = 13.0;
 const START_SPACING: f64 = 7.0;
-/// A stepper (`.isle-stepper`): 3 px above and below, 12 at its left, 4 at its right, 4 between its parts; its
-/// name 40 px wide, its value 2.4 em (padded 6 at its right), its − and + a 12 px icon with 6 px round it; the two
-/// 8 px apart (`.isle-steppers`).
-const STEPPER_PADDING: (f64, f64, f64) = (3.0, 12.0, 4.0);
-const STEPPER_SPACING: f64 = 4.0;
+/// A stepper (`.isle-stepper`): 3 px above and below, 12 at its left, 6 at its right, 8 between its parts; its name 40
+/// px wide, its value three digits wide and 10 px in at both sides (FIELD_INSET).
+const STEPPER_PADDING: (f64, f64, f64) = (3.0, 12.0, 6.0);
+const STEPPER_SPACING: f64 = 8.0;
 const STEPPER_NAME: f64 = 40.0;
 const STEPPER_BUTTON_ICON: f64 = 12.0;
 const STEPPER_BUTTON_PADDING: f64 = 6.0;
 const STEPPERS_SPACING: f64 = 8.0;
-/// A length's value: 2.4 em of its 15 px, three digits' worth.
-const STEPPER_VALUE: f64 = 2.4 * 15.0;
+/// A length's value: three digits of its 15 px (2.4 em) and its insets, whole.
+const STEPPER_VALUE: f64 = 2.4 * 15.0 + 2.0 * crate::calendar::FIELD_INSET;
 /// With every length on show, a name has room for the longest ("Long break"); the two columns are 8 px apart, and
 /// Done is Reset's round button with a tick.
 const WIDE_NAME: f64 = 68.0;

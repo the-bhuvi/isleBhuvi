@@ -1,15 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What the assistant can do on this Windows desktop beyond Isle's own pages and the user's files: apps, windows,
-//! what loads the computer, Windows' own switches, and the commands it may run once the user says so. Here is what
-//! each is called, how the AI is told of it, and the sums (which window goes where, which name is meant, which look
-//! and which command is allowed); the calls to Windows are `win/desk`. Platform-free, tested on Linux.
-//!
-//! Nothing here or there goes through a shell: a look (`check`) is a word Isle answers itself or one of a few
-//! Windows programs in exactly the shapes listed, and a command (`run`) is winget for one named package or one of
-//! three power actions, each shown to the user first.
-
 use serde_json::Value;
 
 /// The action kinds `win::desk::act` runs: done at once, each telling whether it worked. A `volume` that names an
@@ -327,6 +318,20 @@ pub enum WindowCommand {
     Tile([f64; 4]),
 }
 
+impl WindowCommand {
+    /// Whether a window now `minimized`, `maximized` and still there (`exists`) shows this was done: Windows takes
+    /// these as requests and may not carry them out (an app that refuses, a window asking to save first).
+    pub fn took_effect(self, minimized: bool, maximized: bool, exists: bool) -> bool {
+        match self {
+            Self::Close => !exists,
+            Self::Minimize => !exists || minimized,
+            Self::Maximize => exists && maximized && !minimized,
+            Self::Restore => exists && !maximized && !minimized,
+            Self::Focus | Self::Tile(_) => true,
+        }
+    }
+}
+
 const LEFT: [f64; 4] = [0.0, 0.0, 0.5, 1.0];
 const RIGHT: [f64; 4] = [0.5, 0.0, 0.5, 1.0];
 const TOP: [f64; 4] = [0.0, 0.0, 1.0, 0.5];
@@ -405,10 +410,7 @@ pub struct Rect {
     pub height: i32,
 }
 
-/// Where a window's own rectangle goes for it to show in `slot` of the work area `area`. `frame` is how far its
-/// rectangle reaches beyond what shows on each side (left, top, right, bottom: the unseen border Windows gives a
-/// window to be resized by), so two windows side by side meet as Snap's do. Edges are rounded, never the sizes, so
-/// neighbours share theirs.
+/// Where a window's own rectangle goes for it to show in `slot` of the work area `area`.
 pub fn place(area: Rect, slot: [f64; 4], frame: [i32; 4]) -> Rect {
     let edge = |start: i32, size: i32, share: f64| start + (f64::from(size) * share).round() as i32;
     let left = edge(area.x, area.width, slot[0]);
@@ -1326,9 +1328,8 @@ fn whole_place(word: &str) -> bool {
     drive || home || system || someone
 }
 
-/// What the terminal's PowerShell runs as it opens, for `line` (from `typed`): once it waits for the user, the line
-/// is put on its prompt as if typed. The line is in it only as base64, whose letters cannot end the quote around them,
-/// so nothing of it runs until the user presses Enter.
+/// What the terminal's PowerShell runs as it opens, for `line` (from `typed`): once it waits for the user, the line is
+/// put on its prompt as if typed.
 pub fn typing(line: &str) -> String {
     format!(
         "$null = Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCount 1 -Action {{ \
@@ -1363,6 +1364,22 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_window_command_is_done_only_once_the_window_shows_it() {
+        use WindowCommand::*;
+        // Closed: gone. Still there (asking to save, or refusing) is not closed.
+        assert!(Close.took_effect(false, false, false));
+        assert!(!Close.took_effect(false, false, true));
+        assert!(Minimize.took_effect(true, false, true));
+        assert!(!Minimize.took_effect(false, false, true));
+        assert!(Maximize.took_effect(false, true, true));
+        assert!(!Maximize.took_effect(false, false, true));
+        assert!(!Maximize.took_effect(false, true, false));
+        assert!(Restore.took_effect(false, false, true));
+        assert!(!Restore.took_effect(true, false, true));
+        assert!(!Restore.took_effect(false, true, true));
+    }
 
     #[test]
     fn knows_which_actions_are_its() {

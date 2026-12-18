@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Alerts: what the island grows down to show for a moment (gnome-extension/src/peek.js): a round badge with an
-//! icon (or the song's cover) at the left, a title and a line under it, and a button at the right when there is
-//! something to do. One shows at a time; one with the same key replaces it, others wait their turn. One that asks
-//! (several buttons, a command, the assistant beside it) is laid out as a dialog (`decision`).
-
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -16,9 +11,8 @@ use super::paint;
 use super::text::Style;
 use crate::motion::{Curve, IconMotion};
 
-/// As much room left of the badge as above and below it; more at the right end, where words or a button end, clear
-/// of the corner's curve; between the parts (`.isle-peek-row`). The badge (32, `.isle-peek-icon`), its icon (16),
-/// a cover's corners (8), and the widest an alert gets (MAX_WIDTH).
+/// As much room left of the badge as above and below it; more at the right end, where words or a button end, clear of
+/// the corner's curve; between the parts (`.isle-peek-row`).
 const PADDING: f64 = 9.0;
 const END_PADDING: f64 = 14.0;
 const SPACING: f64 = 10.0;
@@ -45,8 +39,8 @@ const WAITING: usize = 4;
 pub enum Lead {
     /// One of Isle's icons on the badge, in the alert's colour.
     Icon(&'static str),
-    /// The song's cover.
-    Cover,
+    /// A new song: its cover, or its player's logo (`app`) while it has none (`art`).
+    Song { app: String, art: SongArt },
     /// A level as a ring round a small lit badge with one of Isle's icons (`size` px), and the level's figure at
     /// the right end ("42%"): an alert's `ring`, `ringIconSize` and `value` in peek.js.
     Ring {
@@ -68,6 +62,18 @@ pub enum Lead {
     /// GNOME's colour app icons do (peek.js's `appIcon`).
     App(String),
 }
+
+/// A song's alert's picture: its cover, the player's logo while the cover is not in, or the cover fading in over the
+/// logo since it came (SONG_FADE), in the same square: nothing moves.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SongArt {
+    Cover,
+    Logo,
+    Coming(Instant),
+}
+
+/// How long a song's cover takes to fade in over its player's logo.
+pub const SONG_FADE: std::time::Duration = std::time::Duration::from_millis(160);
 
 /// An app's logo in place of the badge (peek.js: `icon_size` 28).
 const APP_ICON: f64 = 28.0;
@@ -360,7 +366,11 @@ pub fn size(cx: &Cx, alert: &Alert) -> (f64, f64) {
             .or(at.trail)
             .map(|w| w + cx.px(SPACING))
             .unwrap_or(0.0);
-    ((pixels / cx.scale).min(MAX_WIDTH).ceil(), HEIGHT)
+    let width = (pixels / cx.scale).min(MAX_WIDTH).ceil();
+    (
+        crate::layout::alert_width(width, matches!(alert.lead, Lead::Song { .. })),
+        HEIGHT,
+    )
 }
 
 /// Draws `alert` in its body, `body` the island's part below the screen's top (or a pill's gap), with `cover` the
@@ -370,9 +380,12 @@ pub fn draw(
     alert: &Alert,
     body: Rect,
     cover: Option<&windows::Win32::Graphics::Direct2D::ID2D1Bitmap1>,
+    logo: Option<&windows::Win32::Graphics::Direct2D::ID2D1Bitmap1>,
 ) -> Holes {
     if decision::decides(cx, alert) {
-        return decision::draw(cx, alert, body, |x, y| badge(cx, alert, x, y, cover));
+        return decision::draw(cx, alert, body, |x, y| {
+            badge(cx, alert, x, y, (cover, logo))
+        });
     }
     let at = measure(cx, alert);
     // The whole alert opens its page; its button, said after, is on top of it.
@@ -380,7 +393,7 @@ pub fn draw(
     let (_, middle) = body.middle();
     let x = body.x + cx.px(PADDING);
     let lead = cx.px(alert.lead.width());
-    badge(cx, alert, x, middle - lead / 2.0, cover);
+    badge(cx, alert, x, middle - lead / 2.0, (cover, logo));
     let texts_x = x + lead + cx.px(SPACING);
     let title = if at.lines > 1 {
         decision::plain_title(cx, alert).0
@@ -465,9 +478,8 @@ pub fn draw(
     Holes::new()
 }
 
-/// A new alert's ring sweeps from empty to its level once the island made room (SWEEP_DELAY), over SWEEP, eased
-/// out cubically, as its badge pops in from POP_FROM of its size over POP (ease-out-back); its figure counts up
-/// with it (widgets.js's `fillTo`, peek.js's `_syncCount`).
+/// A new alert's ring sweeps from empty to its level once the island made room (SWEEP_DELAY), over SWEEP, eased out
+/// cubically, as its badge pops in from POP_FROM of its size over POP (ease-out-back); its figure counts up with it.
 const SWEEP_DELAY: Duration = Duration::from_millis(350);
 const SWEEP: Duration = Duration::from_millis(1000);
 const POP: Duration = Duration::from_millis(450);
@@ -543,15 +555,60 @@ fn posed(cx: &Cx, alert: &Alert, (mx, my): (f64, f64), grown: f64, draw: impl Fn
     }
 }
 
-/// The badge at (`x`, `y`): the song's cover, or the alert's icon lit from the top in its colour.
+/// The badge at (`x`, `y`): the song's cover (or its player's `logo`), an app's logo, or the alert's icon lit from
+/// the top in its colour. `cover`: the song's cover, or the app's logo for an app's alert.
 fn badge(
     cx: &Cx,
     alert: &Alert,
     x: f64,
     y: f64,
-    cover: Option<&windows::Win32::Graphics::Direct2D::ID2D1Bitmap1>,
+    (cover, logo): (
+        Option<&windows::Win32::Graphics::Direct2D::ID2D1Bitmap1>,
+        Option<&windows::Win32::Graphics::Direct2D::ID2D1Bitmap1>,
+    ),
 ) {
     let badge = cx.px(alert.lead.width());
+    // A song's cover fading in over its player's logo: how far.
+    let song_cover = |art: &SongArt| match art {
+        SongArt::Cover => 1.0,
+        SongArt::Logo => 0.0,
+        SongArt::Coming(at) => {
+            (cx.now.saturating_duration_since(*at).as_secs_f64() / SONG_FADE.as_secs_f64()).min(1.0)
+        }
+    };
+    if let Lead::Song { art, .. } = &alert.lead {
+        let shown = if cover.is_some() {
+            song_cover(art)
+        } else {
+            0.0
+        };
+        if shown < 1.0
+            && let Some(logo) = logo
+        {
+            super::pages::notifications::draw_logo(
+                cx.context,
+                logo,
+                x,
+                y,
+                badge,
+                cx.alpha * (1.0 - shown),
+            );
+        }
+        if let Some(cover) = cover.filter(|_| shown > 0.0) {
+            let _ = paint::draw_cover(
+                cx.context,
+                cover,
+                x,
+                y,
+                badge,
+                cx.px(COVER_RADIUS),
+                cx.alpha * shown,
+            );
+        }
+        if shown > 0.0 || logo.is_some() {
+            return;
+        }
+    }
     match (&alert.lead, cover) {
         (Lead::App(_), Some(logo)) => {
             super::pages::notifications::draw_logo(cx.context, logo, x, y, badge, cx.alpha);
@@ -580,17 +637,6 @@ fn badge(
                 cx.icon(icon, rx - glyph / 2.0, ry - glyph / 2.0, glyph, 1.0)
             });
         }
-        (Lead::Cover, Some(cover)) => {
-            let _ = paint::draw_cover(
-                cx.context,
-                cover,
-                x,
-                y,
-                badge,
-                cx.px(COVER_RADIUS),
-                cx.alpha,
-            );
-        }
         (lead, _) => {
             // Lit from the top in the alert's colour, grey when neutral or behind a mark in its own colour; a
             // hairline along its top.
@@ -616,7 +662,7 @@ fn badge(
                 Lead::Icon(name)
                 | Lead::Ring { icon: name, .. }
                 | Lead::Gauge { icon: name, .. } => name,
-                Lead::Cover | Lead::Volume(_) => "isle-music",
+                Lead::Song { .. } | Lead::Volume(_) => "isle-music",
                 Lead::App(_) => "isle-info-symbolic",
             };
             let size = cx.px(BADGE_ICON);
@@ -653,9 +699,8 @@ fn coloured_mark(lead: &Lead) -> bool {
     }
 }
 
-/// A level's ring round (`rx`, `ry`) in the alert's colour (white when neutral), sweeping to it as a new alert
-/// shows, its badge inside lit from the top as the others are and popping in; its middle, and how far the badge
-/// has grown.
+/// A level's ring round (`rx`, `ry`) in the alert's colour (white when neutral), sweeping to it as a new alert shows,
+/// its badge inside lit from the top as the others are and popping in; its middle, and how far the badge has grown.
 fn ring(cx: &Cx, alert: &Alert, rx: f64, ry: f64, level: f64) -> (f64, f64, f64) {
     let (swept, grown) = sweep(alert, cx.now);
     let rgb = alert.tone.unwrap_or([1.0, 1.0, 1.0]);
@@ -690,10 +735,8 @@ fn ring(cx: &Cx, alert: &Alert, rx: f64, ry: f64, level: f64) -> (f64, f64, f64)
 }
 
 impl super::App {
-    /// The wheel over the alert on show (controller.js's `_onAlertScroll`, `swipe.rs`): turned down, as a page
-    /// scrolls on, the alert goes up and away; turned up, it opens, as a click on it does. One that waits on an
-    /// answer stays: it has its buttons. Whether the wheel's turn was the alert's (also the rest of a swipe that
-    /// counted, wherever it lands now).
+    /// The wheel over the alert on show (controller.js's `_onAlertScroll`, `swipe.rs`): turned down, as a page scrolls
+    /// on, the alert goes up and away; turned up, it opens, as a click on it does.
     pub(super) fn alert_wheel(&mut self, delta: i32) -> bool {
         use crate::swipe::Turn;
         let now = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() };

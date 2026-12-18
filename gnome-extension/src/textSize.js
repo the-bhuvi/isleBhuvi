@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// GNOME's Text Size (Settings → Accessibility) for the whole island, as far as the displays hold it (#92): a copy of
-// the stylesheet at that zoom in place of Isle's own, and code's sizes at the same zoom (compat.js). At the usual
-// size Isle's own stylesheet stays, as GNOME loaded it.
-
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
@@ -13,19 +9,37 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {displayScale, setZoom} from './compat.js';
 import {BOTTOM_PADDING, EXPANDED_WIDTH, LARGE_PAGE_HEIGHT, LARGE_WIDTH, PAGE_HEIGHT} from './expanded.js';
+import {homeLeast} from './homeRules.js';
 import {LYRICS_WIDTH} from './pages/media.js';
-import {textZoom, zoomedStylesheet} from './textSizeRules.js';
+import {headerWidth, textZoom, zoomedStylesheet} from './textSizeRules.js';
 
 /** The open island's header and the room above it at most (CSS px): a pill's gap, its tabs, or a tall top bar. */
 const HEADER_ROOM = 48;
+/** The open island's shoulders each side, outside its body (CSS px; controller.js's EXPANDED_SHOULDER). */
+const SHOULDER = 22;
+/** The settings that decide what the header holds (its tabs, the capture button, icons alone): a change may change
+ * what fits (see extension.js). */
+export const TAB_KEYS = ['hidden-pages', 'app-usage', 'devices-page', 'usage-enabled', 'system-enabled', 'capture-button',
+    'icon-only-tabs'];
+
+/** How many tabs the header may show with these settings: each page not left out, and the call's. */
+function tabCount(settings) {
+    const hidden = settings.get_strv('hidden-pages');
+    const own = ['home', 'music', 'notifications', 'focus', 'reminders', 'shelf', 'calendar']
+        .filter(name => !hidden.includes(name)).length;
+    const switched = ['app-usage', 'devices-page', 'usage-enabled', 'system-enabled']
+        .filter(key => settings.get_boolean(key)).length;
+    return 1 + own + switched;
+}
 
 /** The zoom for GNOME's Text Size (`desktop`: org.gnome.desktop.interface) on these displays, at Settings → Size:
- * the open island at its widest (lyrics) and tallest must fit each display, and at its usual width take no more than
- * half of one (see textSizeRules.js). */
+ * the open island at its widest. */
 export function wantedZoom(settings, desktop) {
     const scale = displayScale();
     const large = settings.get_string('open-size') === 'large';
-    const widest = LYRICS_WIDTH + (large ? LARGE_WIDTH - EXPANDED_WIDTH : 0);
+    const widest = Math.max(LYRICS_WIDTH + (large ? LARGE_WIDTH - EXPANDED_WIDTH : 0), homeLeast(large),
+        headerWidth(tabCount(settings), settings.get_boolean('capture-button'), settings.get_boolean('icon-only-tabs'))) +
+        2 * SHOULDER;
     const tallest = (large ? LARGE_PAGE_HEIGHT : PAGE_HEIGHT) + BOTTOM_PADDING + HEADER_ROOM;
     const displays = Main.layoutManager.monitors.map(monitor => [monitor.width / scale, monitor.height / scale]);
     return textZoom(desktop.get_double('text-scaling-factor'), displays, {widest, tallest, usual: EXPANDED_WIDTH});

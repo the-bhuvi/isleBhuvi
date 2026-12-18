@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Reminders page (gnome-extension/src/pages/tasks.js): "Reminders" and how many are open, in orange, with +
-//! at the right; under them each reminder as a ring and its title over a hairline, and a last row with a faint
-//! ring and a field to add one. A tick fills the ring and strikes the title, which lingers a moment (a second tap
-//! undoes it), then folds away; a click on a title renames it in place; × (shown while the pointer is on its row)
-//! deletes it. The list scrolls with the wheel, fading out at an edge that scrolls on.
-
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -48,13 +42,13 @@ const RING: f64 = 18.0;
 const RING_BORDER: f64 = 1.5;
 const RING_TOP: f64 = 3.0;
 const DOT: f64 = 10.0;
-/// The title (`.isle-reminder-title-box`): 3 px above and below it; 6 px from it to × (`.isle-reminder-content`),
-/// a 9 px icon with 3 px round it (`.isle-reminder-remove`), and 2 px past × to the row's end.
+/// The title (`.isle-reminder-title-box`): 3 px above and below it; 8 px from it to × (`.isle-reminder-content`),
+/// a 9 px icon with 3 px round it (`.isle-reminder-remove`), and 6 px past × to the row's end.
 const TITLE_PADDING: f64 = 3.0;
-const CONTENT_SPACING: f64 = 6.0;
+const CONTENT_SPACING: f64 = 8.0;
 const REMOVE_ICON: f64 = 9.0;
 const REMOVE_PADDING: f64 = 3.0;
-const CONTENT_END: f64 = 2.0;
+const CONTENT_END: f64 = 6.0;
 /// The hairline under a title (`.isle-reminder-line`) and the strike through a ticked one
 /// (`.isle-reminder-strike`).
 const LINE: f64 = 1.0;
@@ -63,10 +57,8 @@ const STRIKE: f64 = 1.5;
 const EMPTY_TOP: f64 = 22.0;
 /// The list fades out over this much at an edge that scrolls on (`.isle-reminder-scroll`'s -st-vfade-offset).
 const FADE: f64 = 14.0;
-/// tasks.js's times (ms): the dot pops into the ring (TICK_MS), the strike is drawn (STRIKE_MS), a ticked one
-/// lingers (LINGER_MS) then folds away (LEAVE_MS), a new one opens (ARRIVE_MS); × fades in and out (120), the list
-/// eases to the new row (200, `_revealNew`); the ring and the title take their colours (`.isle-reminder-check`'s
-/// and `.isle-reminder-title`'s transition-duration).
+/// tasks.js's times (ms): the dot pops into the ring (TICK_MS), the strike is drawn (STRIKE_MS), a ticked one lingers
+/// (LINGER_MS) then folds away (LEAVE_MS), a new one opens (ARRIVE_MS); × fades in and out (120).
 const TICK_MS: f64 = 200.0;
 const STRIKE_MS: f64 = 180.0;
 const LINGER_MS: f64 = 900.0;
@@ -92,7 +84,7 @@ pub enum Ask {
     Field(u8),
     /// +: into the new reminder's field, scrolled into view.
     New,
-    /// A reminder's ring: ticked off, or (while it lingers) back on.
+    /// A reminder's ring, on the page or on Home's card: ticked off, or (while it lingers) back on.
     Tick(u64),
     /// A reminder's title: renamed in place.
     Rename(u64),
@@ -106,6 +98,22 @@ const STRIKE_PART: usize = 1;
 const RING_PART: usize = 2;
 const TITLE_PART: usize = 3;
 const PART_MS: [f64; 4] = [TICK_MS, STRIKE_MS, RING_FADE_MS, TITLE_FADE_MS];
+
+/// The orange of a ticked ring on this look.
+pub fn orange(glass: bool) -> [f64; 3] {
+    if glass { GLASS_ORANGE } else { ORANGE }
+}
+
+/// A ticked reminder as the Home card draws it: each part of its tick (0 unticked, 1 ticked) and how far it has
+/// folded away (0 while it lingers, 1 gone).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Ticked {
+    pub dot: f64,
+    pub strike: f64,
+    pub ring: f64,
+    pub title: f64,
+    pub folded: f64,
+}
 
 /// A ring ticked (`on`) or unticked, when, and where each part was then (0 unticked, 1 ticked).
 #[derive(Debug, Clone, Copy)]
@@ -204,7 +212,7 @@ impl Default for RemindersPage {
     fn default() -> Self {
         Self {
             items: Vec::new(),
-            empty: "No reminders",
+            empty: "No reminders \u{00b7} add one with +",
             ticks: Vec::new(),
             arrivals: Vec::new(),
             new: Field::new("New reminder", MAX_LENGTH),
@@ -230,6 +238,23 @@ impl RemindersPage {
     /// Whether its tab has the dot: never, as GNOME's.
     pub fn news(&self) -> bool {
         false
+    }
+
+    /// How reminder `id`'s tick stands at `now`, the same on the Home card as on the page; none while unticked.
+    pub fn ticked(&self, id: u64, now: Instant) -> Option<Ticked> {
+        let tick = self.ticks.iter().find(|tick| tick.id == id)?;
+        Some(Ticked {
+            dot: tick.part(DOT_PART, now),
+            strike: tick.part(STRIKE_PART, now),
+            ring: tick.part(RING_PART, now),
+            title: tick.part(TITLE_PART, now),
+            folded: tick.folded(now),
+        })
+    }
+
+    /// Those still to do, oldest first.
+    pub fn open_items(&self) -> &[TodoItem] {
+        &self.items
     }
 
     /// Whether what it shows moves with the seconds while it is open.

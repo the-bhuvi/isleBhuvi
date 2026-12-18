@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The AI CLIs the assistant can ask (agy, Claude Code, Codex, Grok, opencode or Pi): who each is, how it signs in,
-//! and what a failure of each means, in the words the island shows. Where each is installed, and whether it is
-//! signed in, is each system's own to find (isled's `Installed`, Isle for Windows' own).
-
 /// An AI CLI the assistant can run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Provider {
@@ -16,10 +12,8 @@ pub enum Provider {
     Pi,
 }
 
-/// Tried in this order when the user picked "auto", signed-in ones first. agy comes last: its terms bar
-/// third-party tools, so it answers only when it is all there is, or picked.
-/// How hard every AI thinks: medium, for each the same, and not a setting. Where a model has no medium (or
-/// its CLI no such choice), it thinks as the model does by default.
+/// Tried in this order when the user picked "auto", signed-in ones first. agy comes last: its terms bar third-party
+/// tools, so it answers only when it is all there is, or picked.
 pub const EFFORT: &str = "medium";
 
 const AUTO: [Provider; 6] = [
@@ -66,6 +60,15 @@ impl Provider {
             Provider::Opencode => "opencode",
             Provider::Pi => "pi",
         }
+    }
+
+    /// Whether Isle can send it pasted pictures: Claude Code (stream-json), Codex (`localImage`) and opencode
+    /// (`--file`) take them; Isle has no way to give them to Grok, Pi or agy.
+    pub fn takes_images(self) -> bool {
+        matches!(
+            self,
+            Provider::Claude | Provider::Codex | Provider::Opencode
+        )
     }
 
     /// How to sign in to it, in a terminal.
@@ -296,6 +299,18 @@ pub const UNKNOWN: &str = "Something went wrong";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pictures_go_only_to_the_ais_that_read_them() {
+        let readers: Vec<_> = AUTO
+            .into_iter()
+            .filter(|provider| provider.takes_images())
+            .collect();
+        assert_eq!(
+            readers,
+            [Provider::Claude, Provider::Codex, Provider::Opencode]
+        );
+    }
 
     #[test]
     fn credits_used_up_is_a_limit_not_a_mystery() {

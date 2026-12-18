@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The playing song's lyrics on Windows: looked up as isled looks them up (`crate::lyrics`: LRCLIB, and NetEase
-//! when Settings allow), on a thread of its own so the island never waits on the network, kept on disk in
-//! %LOCALAPPDATA%\Isle (the newest 500 songs), and handed to the island with a message when they change. A lookup
-//! that failed (offline, LRCLIB busy) is tried again after a growing wait for as long as the song plays, as isled's
-//! media watcher does (crates/isle-daemon/src/media/mpris.rs), and at once when Windows says the network is back.
-//! It also finds the playing app's name, for a song with neither artist nor album (media.js's `identity`).
-
 use crate::layout::State;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -409,13 +402,9 @@ impl App {
     pub(super) fn lyrics_settings(&mut self) {
         self.lyrics
             .settings(self.settings.lyrics_online, self.settings.lyrics_netease);
-        // And the seekbar's look for its wave, which the Music page draws with them.
-        self.island.music.wave_on = self.settings.seekbar_wave;
     }
 
     /// A click on the Music page's lyrics: the lyrics' toggle, their pin, a line (it plays from there).
-    /// Each player's icon (the Start menu's), looked for once per app off the island's thread (the shell may ask
-    /// another process), and handed to the Music page as found.
     pub(super) fn player_logos(&mut self) {
         let mut apps = self.island.music.running.clone();
         if let Some(playing) = &self.island.music.playing {

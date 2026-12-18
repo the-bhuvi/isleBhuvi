@@ -12,7 +12,7 @@ your screen.
 
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 ![GNOME Shell 46–51](https://img.shields.io/badge/GNOME%20Shell-46%E2%80%9351-4a86cf.svg)
-![Windows 11](https://img.shields.io/badge/Windows-11-0078d4.svg)
+![Windows](https://img.shields.io/badge/Windows-0078d4.svg)
 ![Rust 1.92+](https://img.shields.io/badge/Rust-1.92%2B-orange.svg)
 [![Buy me a coffee](https://img.shields.io/badge/support-buy%20me%20a%20coffee-ffdd00.svg)](https://sociabuzz.com/zickrian/tribe)
 
@@ -23,10 +23,11 @@ your screen.
 </div>
 
 Isle turns the centre of the top bar into a black notch: on Linux as a GNOME
-Shell extension, and on Windows 11 as an app of its own, hanging the same notch
+Shell extension, and on Windows as an app of its own, hanging the same notch
 from the top of the screen. At rest it shows the time and what is going on (a song, a timer, a
 recording, or two of them at once). Rest the pointer on it and it opens with spring physics into a
-small panel with tabs for each page; passing over it on the way elsewhere
+small panel with tabs for each page, starting on Home: a card for each page you use, side by side, the
+song, the timer, the month and more at a glance; passing over it on the way elsewhere
 leaves it closed. Alerts for volume, charging, Caps Lock and notifications
 appear in the same place instead of in the middle of the screen.
 
@@ -35,7 +36,7 @@ appear in the same place instead of in the middle of the screen.
 - [Preview](#preview)
 - [Requirements](#requirements)
 - [Installation](#installation)
-  - [Windows 11](#windows-11)
+  - [Windows](#windows)
 - [Usage](#usage)
 - [Settings](#settings)
 - [Voice assistant](#voice-assistant)
@@ -88,8 +89,8 @@ appear in the same place instead of in the middle of the screen.
 
 - **GNOME Shell 46 to 51** (Ubuntu 24.04 to 26.10, Fedora 40 to 45,
   Debian 13, …), on a 64-bit Intel or AMD PC (x86_64). Check with
-  `gnome-shell --version`. Or **Windows 11**, 64-bit: see
-  [Windows 11](#windows-11).
+  `gnome-shell --version`. Or **Windows**, 64-bit: see
+  [Windows](#windows).
 - `curl`, which most systems have (if not: `sudo apt install curl`). Install
   Isle as yourself, not with `sudo`.
 - For the voice assistant (optional): a microphone and
@@ -124,7 +125,7 @@ not appear.
 > look is the same on every desktop: a slim top bar with no colour of its
 > own, and the island as a black notch.
 
-### Windows 11
+### Windows
 
 Download the setup from [the website](https://zickrian.me/isle-site/), or
 `isle-<version>-windows-x64-setup.exe` from the newest
@@ -136,7 +137,8 @@ Windows may warn first: click More info, then Run anyway.
 
 On Windows the assistant answers with Claude Code, Codex or Antigravity, and
 Isle reads every app's notifications from Windows' own list once you turn that
-on. Remove it from Windows' Settings → Apps; it asks before removing your
+on. The Calendar page has Isle's own events; Windows' calendars (Outlook and the accounts in Windows' settings) show
+there too once Isle's releases are signed, as Windows reads them only for a signed app. Remove it from Windows' Settings → Apps; it asks before removing your
 settings. [docs/platforms.md](docs/platforms.md) has what Isle does on Windows,
 how it is built and how to check a setup is Isle's.
 
@@ -228,7 +230,16 @@ cd isle
 | Enter or Esc on the assistant's card | Run or Deny the command it shows |
 
 The island reopens on the page you picked last (for five minutes), or on
-what is live: a call, unseen notifications, music, a running timer. With two
+what is urgent (a call, unseen notifications), else on Home. Click a Home card to open its page; its buttons
+(play, the timer's start, a reminder's tick) work right on the card. Home's cards follow the tabs' order, and the
+island grows as wide as they need, in one row, wrapping into balanced rows only on a display too narrow for them; in the top bar it keeps 8 px clear
+of the bar's own items where it fits beside them, and opens over them where another extension makes a side of the bar too wide.
+Settings → Pages → Home picks which cards show (Notifications, Timer, Reminders and Calendar at first; a card needs its tab
+on). Settings → Island → Icon-only tabs (off by default) leaves the tabs' names out for a clean, simple island with
+many pages on. Shelf has no Home card, Music only
+appears with a track, and Calendar shows the month. Settings → Island → Capture button (off by default) adds a button to the header that
+opens the system screenshot tool. A copied screenshot appears in Shelf when clipboard history is enabled. On GNOME, paste it into the
+assistant with Ctrl+V to attach it; nothing is sent until you submit the request. With two
 music players running, the music page shows the other one's icon to switch
 to it.
 
@@ -238,7 +249,8 @@ alerts, notifications and reminders wait and show once it is gone, and
 a burst of notifications comes as one ("6 new notifications"), each still
 unread in the list. A reminder stays until you are back at the computer.
 While you share or record the screen, alerts leave out what notifications
-say, and the clipboard history stays hidden. If Isle's background service
+say, and the clipboard history stays hidden (Settings → Pages → Clipboard
+can let it show while sharing). If Isle's background service
 stops, a warning shows in the closed island; click it to start it again.
 
 ## Settings
@@ -255,7 +267,9 @@ Click the gear right of the clock in the open island (or Isle's gear in the
     the bar or hanging below it (and how far), with a little space below it
     inside the bar (on by default). The whole island follows GNOME's Text Size
     (Settings → Accessibility), as far as it still fits the display.
-  - *Clock:* a 24- or 12-hour clock (or as GNOME's), with or without AM/PM; **Clock in the island**
+    *Split pills* (off by default, the pill shape only) keeps the first activity
+    and the clock in one pill and gives the next one or two activities a round pill each.
+  - *Clock:* a 24- or 12-hour clock (or as GNOME's), with or without AM/PM, with seconds as the desktop's clock shows them, or always or never (Seconds); **Clock in the island**
     (on by default; off, the closed island keeps its size with nothing in it)
     and the date beside it; the song's title in the island while music plays
     (off by default); **Clock in the top bar** (off by default), an extra clock
@@ -269,31 +283,35 @@ Click the gear right of the clock in the open island (or Isle's gear in the
     only on a click; switching tabs on hover (off by default); auto-hide
     (always, with a top bar that hides, or beside maximized windows; off by
     default) and how long it waits; **Reveal in full screen** (off by default):
-    over a full-screen app, the pointer at the top edge brings the island back
-    until it leaves; privacy dots; with more than one display,
+    over a full-screen app, pushing the pointer up against the top edge brings
+    the island back until it leaves, while the app keeps the top edge for its
+    own toolbar; **Rest as** (out of sight by default, or a small tab at the
+    top edge that brings the island back when you point at it) for the island
+    auto-hide hides; privacy dots; with more than one display,
     the island on the main one, the one you are using, or all of them.
-- **Pages:** the open island's tabs (Music, Notifications, Timer, Reminders,
+- **Pages:** the open island's tabs (Home, Music, Notifications, Timer, Reminders,
   Shelf, Calendar, Apps, Devices, AI Usage, System Monitor) and whether it has the AI assistant
   at all. Each tab has a switch to hide it and **arrows to move it left or
   right**; the open island follows at once, and Ctrl+1–9 and Ctrl+Tab go by
   your order. **Reset Order** puts Isle's own order back. Then a shortcut of
   your own for each page (none at first) and what Super+V opens (the Calendar
   or the clipboard history); the timer's session and break lengths, and Do Not
-  Disturb while focusing; the clipboard history on or off, clearing it, and
-  apps whose copies are never kept (password managers are on the list from the
-  start); clearing app usage; which numbers the System Monitor shows and how
-  often it samples them; world clocks, and their cities.
+  Disturb while focusing; the clipboard history on or off, hiding it while
+  you share the screen, clearing it, and apps whose copies are never kept
+  (password managers are on the list from the start); clearing app usage;
+  which numbers the System Monitor shows and how often it samples them; world
+  clocks, and their cities.
 - **Alerts:** apps' notifications in the island (or GNOME's own banners
   instead), how long each stays (4 to 8 seconds; 4 by default, as GNOME's
   banner), over full-screen apps too (off by default), and a taller
-  Notifications page to show more at once (off by default), only as tall as its
+  Notifications page to show more at once (on by default), only as tall as its
   notifications need (on by default); volume and brightness;
   charging, network, Bluetooth, a Bluetooth device's low battery and Caps Lock,
   each on its own; new songs; lyrics online, and from
   NetEase too when LRCLIB has none (off by default); the seekbar waving with the
   music (off by default; needs [cava](https://github.com/karlstav/cava)
-  installed, and runs it only while the player is open and a song plays); a reminder before calendar
-  events, and how many minutes before; sounds; calls in the island, and the
+  installed, and runs it only while the player is open and a song plays); calendar
+  alerts as each event starts and up to 60 minutes before (5 by default, 0 for the start only); sounds; calls in the island, and the
   live preview of the call; and under **AI Agents**, a switch for each of
   Claude Code and Codex that is installed (on by default). Alerts other than a
   low battery are not shown while Do Not Disturb is on.
@@ -533,9 +551,10 @@ GNOME 46 (version 1.0.0):
 
 Animations run on the display's frame clock only while a spring moves and
 stop when it settles: closed and idle, Isle draws no frames at all, and over 40
-openings, page changes, lyrics and alerts 99.8% of frames came in time for 60 Hz. The clock wakes once a minute, lyrics exactly when the
+openings, page changes, lyrics and alerts 99.8% of frames came in time for 60 Hz. The clock wakes once a minute (once a second while it shows seconds), lyrics exactly when the
 next line starts, and pages only tick while they are open; only while the
-music page shows does Isle ask the player where it is, once a second.
+music page (or Home's music card) shows does Isle ask the player where it is, once a second. Home asks for
+nothing while the island is closed.
 
 On Windows 11 (version 1.8.0, measured in a virtual machine), Isle takes about
 15 MB of its own memory at rest and under 0.2% of one core; its program is
@@ -543,6 +562,19 @@ On Windows 11 (version 1.8.0, measured in a virtual machine), Isle takes about
 reuses the window's picture already on the graphics card, so it costs about
 nothing, and only exists while the Call page is open; Isle never opens the
 camera or the microphone itself.
+
+## Calendar on GNOME
+
+Pick a day to see its events. Type a title, and use **Time** to set a start and end (HH:MM) or All day;
+without a time the event is all day. Choose the pencil on an event's row to update an Isle event or a
+non-repeating event on a connected calendar you can edit. For multi-day events,
+the editor can change the title. In Isle's alert settings, set **Minutes before
+an event** to 0 for a start-time alert only.
+
+Use **Accounts** in the Calendar header to open GNOME Online Accounts.
+Add a Google account and enable its Calendar service. GNOME syncs the account,
+and its events appear alongside Isle's local events. To disconnect it, open
+Online Accounts again and turn off Calendar for that account or remove the account.
 
 ## Data & network
 
@@ -610,7 +642,8 @@ them by name alone (`isled --doctor`, `isled --report`).
 ## System Monitor
 
 Open **System** in the island to see CPU load, GPU utilization when the driver exposes it,
-RAM use and download and upload speeds. Isle samples while the page is open.
+RAM use and download and upload speeds. Isle samples while the page is open (or Home, whose card shows CPU and
+memory).
 It is off until you turn **System Monitor** on under **Settings → Pages**, where you can also move its tab.
 The **System Monitor** group on the same settings page controls the individual metrics
 and the refresh interval from 1 to 10 seconds.
@@ -660,7 +693,7 @@ else lives in Rust behind a D-Bus API.
 | `crates/isle-daemon` | `isled`, the D-Bus service; `src/assistant` is the voice assistant (speech, the three AIs, the agent loop, its tools), `src/usage.rs` the AI usage, `src/agents` the AI agents' hooks, `src/meeting.rs` meeting links, `src/updates.rs` the look for new versions, and `src/caller.rs` who may call what. |
 | `crates/isle-shelf` | `isle-shelf`, the files tray's drag-and-drop window. |
 | `crates/isle-whisper` | `isle-whisper`, the voice assistant's speech recognition: whisper.cpp, on the GPU through Vulkan or on the processor. |
-| `crates/isle-windows` | Isle for Windows 11: the island drawn by Windows' own compositor. Its platform-free parts are tested on Linux too. |
+| `crates/isle-windows` | Isle for Windows: the island drawn by Windows' own compositor. Its platform-free parts are tested on Linux too. |
 | `gnome-extension` | The GNOME Shell extension; `src/actionRules.js` holds the assistant's rules that need no GNOME, so they are tested anywhere. |
 | `tests/extension` | Tests of the extension's GNOME-free parts (`node --test`, and `gjs -m` for those that use GLib). |
 | `data` | systemd and D-Bus activation files, and the Inter typeface. |
@@ -727,9 +760,13 @@ Jérémy Perret, under the MIT License
 rocket, a mug and more) take their outlines from
 [open-bot-avatar](https://github.com/DominikScholz/open-bot-avatar) by Dominik
 Scholz, under the MIT License
-([notice](gnome-extension/NOTICE-open-bot-avatar.txt)). The calendar icon takes its shape
-from [Lucide](https://lucide.dev)'s "calendar-days", under the ISC License
-([notice](gnome-extension/NOTICE-lucide.txt)).
+([notice](gnome-extension/NOTICE-open-bot-avatar.txt)). The island's icons are
+[Hairline Icons](https://hairlineui.com/icons) by Hairline UI, under the MIT License
+([notice](gnome-extension/NOTICE-hairline-icons.txt)), drawn as filled outlines so GNOME's symbolic colours
+and Windows' Direct2D draw them alike; the volume levels, stop, record, Shelf and the AI logos are Isle's own,
+and the calendar and the assistant's sparkle take their shapes from [Lucide](https://lucide.dev)'s "calendar-days"
+and "astroid", under the ISC License ([notice](gnome-extension/NOTICE-lucide.txt)). The Windows installer carries
+the same notices.
 
 The demo video shows "Clouds" by Tibor Mokanszki from the Ubuntu 24.04
 wallpapers, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/);

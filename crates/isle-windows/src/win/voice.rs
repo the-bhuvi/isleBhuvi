@@ -1,15 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The assistant's view on the island (gnome-extension/src/voice.js, chat.js and their stylesheet rules): the face at
-//! the left, what was heard above the answer, the field a request is typed in, the round button at the row's end
-//! (type instead, or stop), and the conversation that opens above; the island's edge lit by the bot's glow as it
-//! listens, thinks and answers (glow.js's `paintRim`). Its numbers are voice.js's and the `.isle-voice-*`,
-//! `.isle-chat-*` rules', with their `.isle-translucent` (glass) overrides.
-//!
-//! What it shows is laid out once per change (its texts measured with DirectWrite) and kept: a frame while it moves
-//! only draws.
-
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
@@ -38,7 +29,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 use super::graphics::Graphics;
 use super::pages::{Action, Cx, Rect};
 use super::paint::{self, Format};
-use crate::bot::{self, Bot, Form, Gesture, Icon};
+use crate::bot::{self, Bot, Form, Icon};
 use crate::settings::Settings;
 use crate::shape::Outline;
 use crate::spring::Surge;
@@ -154,11 +145,8 @@ enum ChatRow {
     Command(usize, usize),
 }
 
-/// New messages rise RISE px into place as they fade in over RISE_LENGTH, eased out cubically, each RISE_STAGGER
-/// after the one before (chat.js's `_sync`); the conversation fades in CHAT_FADE_DELAY after it opens, over
-/// CHAT_FADE (voice.js's `openChat`); the answer and its steps fade in TEXT_FADE_DELAY after they change, over
-/// TEXT_FADE (voice.js's `fadeIn`); send pops from SEND_FROM of its size over SEND_POP as it lights for the first
-/// word and dims with the last (ease-out-back).
+/// New messages rise RISE px into place as they fade in over RISE_LENGTH, eased out cubically, each RISE_STAGGER after
+/// the one before (chat.js's `_sync`); the conversation fades in CHAT_FADE_DELAY after it opens, over CHAT_FADE.
 const RISE: f64 = 10.0;
 const RISE_LENGTH: Duration = Duration::from_millis(260);
 const RISE_STAGGER: Duration = Duration::from_millis(60);
@@ -444,12 +432,6 @@ impl VoiceView {
             self.chat_open = false;
             self.changed();
         }
-    }
-
-    /// A nod for Run, a shake for a no; a hop is the form's own.
-    #[allow(dead_code)]
-    pub fn gesture(&mut self, gesture: Gesture) {
-        self.bot.gesture(gesture);
     }
 
     /// With animations off nothing bursts and an answer is white as it comes.
@@ -962,13 +944,20 @@ impl VoiceView {
                 size,
             );
             let hover = cx.hovered(close);
-            let fill = cx.hover_fill(close, |hover| match (cx.glass, hover) {
-                (true, false) => cx.white(0.2),
-                (true, true) => cx.white(0.28),
-                (false, false) => cx.rgba([0.227, 0.227, 0.235], 1.0),
-                (false, true) => cx.rgba([0.29, 0.29, 0.306], 1.0),
-            });
-            cx.pill(close, size / 2.0, fill);
+            let lit = cx.hover(close, super::pages::HOVER);
+            let flat = if cx.glass {
+                cx.white(0.2 + 0.08 * lit)
+            } else {
+                cx.rgba(
+                    [
+                        0.227 + 0.063 * lit,
+                        0.227 + 0.063 * lit,
+                        0.235 + 0.071 * lit,
+                    ],
+                    1.0,
+                )
+            };
+            cx.pill(close, size / 2.0, flat);
             let icon = px(CLOSE_ICON);
             let (mx, my) = close.middle();
             cx.icon(
@@ -991,15 +980,14 @@ impl VoiceView {
             let button = Rect::new(right - px(ROW_SIDE) - size, action_y, size, size);
             let hover = cx.hovered(button);
             let working = self.phase.working();
-            let fill = cx.hover_fill(button, |hover| match (working, cx.glass, hover) {
-                (true, true, _) => cx.white(0.2),
-                (true, false, _) => cx.white(0.14),
-                (false, true, false) => cx.white(0.14),
-                (false, true, true) => cx.white(0.2),
-                (false, false, false) => cx.white(0.08),
-                (false, false, true) => cx.white(0.15),
+            let lit = cx.hover(button, super::pages::HOVER);
+            let flat = cx.white(match (cx.glass, working) {
+                (true, true) => 0.2,
+                (true, false) => 0.14 + 0.06 * lit,
+                (false, true) => 0.14,
+                (false, false) => 0.08 + 0.07 * lit,
             });
-            cx.pill(button, size / 2.0, fill);
+            cx.pill(button, size / 2.0, flat);
             let (icon, icon_size, opacity, ask) = if working {
                 ("isle-stop-symbolic", 12.0, 1.0, Ask::Stop)
             } else {
@@ -1136,13 +1124,13 @@ impl VoiceView {
                         word.h + px(8.0 + 2.0),
                     );
                     let hover = cx.hovered(chip);
-                    let fill = cx.hover_fill(chip, |hover| match (cx.glass, hover) {
-                        (true, false) => cx.white(0.1),
-                        (true, true) => cx.white(0.16),
-                        (false, false) => cx.white(0.09),
-                        (false, true) => cx.white(0.13),
-                    });
-                    cx.pill(chip, chip.h / 2.0, fill);
+                    let lit = cx.hover(chip, super::pages::HOVER);
+                    let flat = if cx.glass {
+                        cx.white(0.1 + 0.06 * lit)
+                    } else {
+                        cx.white(0.09 + 0.04 * lit)
+                    };
+                    cx.pill(chip, chip.h / 2.0, flat);
                     let ink = if hover {
                         cx.white(1.0)
                     } else {
@@ -1239,13 +1227,13 @@ impl VoiceView {
 
     /// A `.isle-pill-small` button with `word` in it.
     fn pill_button(&self, cx: &Cx, button: Rect, word: &Para, ask: Ask) {
-        let fill = cx.hover_fill(button, |hover| match (cx.glass, hover) {
-            (true, false) => cx.white(0.14),
-            (true, true) => cx.white(0.2),
-            (false, false) => cx.rgba([0.173, 0.173, 0.18], 1.0),
-            (false, true) => cx.rgba([0.227, 0.227, 0.235], 1.0),
-        });
-        cx.pill(button, button.h / 2.0, fill);
+        let lit = cx.hover(button, super::pages::HOVER);
+        let flat = if cx.glass {
+            cx.white(0.14 + 0.06 * lit)
+        } else {
+            cx.control_fill(lit, 1.0)
+        };
+        cx.pill(button, button.h / 2.0, flat);
         draw_para(
             cx.context,
             word,
@@ -1260,12 +1248,12 @@ impl VoiceView {
     /// its end Send (an arrow up): quiet while it is empty, lit once there are words.
     fn draw_entry(&self, cx: &Cx, field: Rect) {
         let px = |v: f64| v * cx.scale;
-        let fill = match (cx.glass, self.focused) {
-            (true, false) => cx.white(0.1),
+        let flat = match (cx.glass, self.focused) {
             (true, true) => cx.white(0.12),
+            (true, false) => cx.white(0.1),
             (false, _) => cx.white(0.09),
         };
-        cx.pill(field, field.h / 2.0, fill);
+        cx.pill(field, field.h / 2.0, flat);
         if self.focused {
             let _ = paint::outline_pill(
                 cx.context,
@@ -1335,11 +1323,8 @@ impl VoiceView {
             cx.target(button, Action::Assistant(Ask::Send));
         } else {
             // Nothing to send yet: the same arrow, quiet.
-            cx.pill(
-                button,
-                send / 2.0,
-                cx.white(if cx.glass { 0.16 } else { 0.14 }),
-            );
+            let flat = cx.white(if cx.glass { 0.16 } else { 0.14 });
+            cx.pill(button, send / 2.0, flat);
             let s = px(SEND_ICON);
             let (mx, my) = button.middle();
             cx.icon("isle-send-symbolic", mx - s / 2.0, my - s / 2.0, s, 0.55);
@@ -1458,13 +1443,13 @@ impl VoiceView {
                 button,
             );
             let hover = cx.hovered(rect);
-            let fill = cx.hover_fill(rect, |hover| match (cx.glass, hover) {
-                (true, false) => cx.white(0.14),
-                (true, true) => cx.white(0.2),
-                (false, false) => cx.white(0.08),
-                (false, true) => cx.white(0.16),
-            });
-            cx.pill(rect, button / 2.0, fill);
+            let lit = cx.hover(rect, super::pages::HOVER);
+            let flat = if cx.glass {
+                cx.white(0.14 + 0.06 * lit)
+            } else {
+                cx.white(0.08 + 0.08 * lit)
+            };
+            cx.pill(rect, button / 2.0, flat);
             let s = px(13.0);
             let (mx, my) = rect.middle();
             let rest = if cx.glass { 0.83 } else { 0.75 };
@@ -1546,11 +1531,8 @@ impl VoiceView {
                             p.w + px(24.0),
                             p.h + px(12.0),
                         );
-                        cx.pill(
-                            bubble,
-                            px(15.0),
-                            cx.white(if cx.glass { 0.15 } else { 0.12 }),
-                        );
+                        let flat = cx.white(if cx.glass { 0.15 } else { 0.12 });
+                        cx.pill(bubble, px(15.0), flat);
                         draw_para(
                             cx.context,
                             p,
@@ -1620,6 +1602,7 @@ fn time_of_day(at: i64, twelve: bool) -> String {
     let moment = crate::clock::Moment {
         hour: u32::from(local.wHour),
         minute: u32::from(local.wMinute),
+        second: 0,
         weekday: u32::from(local.wDayOfWeek),
         day: u32::from(local.wDay),
         month: u32::from(local.wMonth),
@@ -1701,16 +1684,13 @@ fn draw_code_shading(cx: &Cx, p: &Para, x: f64, y: f64) {
                     .HitTestTextRange(start, length, 0.0, 0.0, Some(&mut rects), &mut count);
         }
         for r in rects.iter().take(count as usize) {
-            cx.pill(
-                Rect::new(
-                    x + f64::from(r.left),
-                    y + f64::from(r.top),
-                    f64::from(r.width),
-                    f64::from(r.height),
-                ),
-                cx.scale * 3.0,
-                cx.white(0.12),
+            let rect = Rect::new(
+                x + f64::from(r.left),
+                y + f64::from(r.top),
+                f64::from(r.width),
+                f64::from(r.height),
             );
+            cx.pill(rect, cx.scale * 3.0, cx.white(0.12));
         }
     }
 }
@@ -1940,8 +1920,7 @@ thread_local! {
 }
 
 /// Fills the faint light's reach inside `body` (left, right, top, bottom) with `brush` faded by `fade` from the edge
-/// `depth` inwards: the sides and the bottom through the fall-off's pictures, the rounded corners (radius `r`) by a
-/// radial fade round each corner's middle.
+/// `depth` inwards: the sides and the bottom through the fall-off's pictures, the rounded corners.
 fn fall_off(
     context: &ID2D1DeviceContext5,
     brush: &ID2D1Brush,
@@ -2093,9 +2072,8 @@ fn fall_off(
     }
 }
 
-/// The assistant's light (glow.js's `paintRim`): rising from the island's edge, brightest along the bottom and gone
-/// by the top of the sides, its colours flowing round; `time` moves it, `level` swells it, `work` brightens its
-/// streaks, `bloom` sends it up through the island. Faded with the view.
+/// The assistant's light (glow.js's `paintRim`): rising from the island's edge, brightest along the bottom and gone by
+/// the top of the sides, its colours flowing round; `time` moves it, `level` swells it, `work` brightens its streaks.
 fn draw_glow(
     cx: &Cx,
     outline: &Outline,

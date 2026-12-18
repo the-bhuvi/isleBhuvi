@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Apps page (gnome-extension/src/pages/apps.js): "App Usage" with the period's total and a Today / 7 days /
-//! 30 days switch over the list, each app a row with its icon, its name, a bar against the most used, and its time.
-//! Nothing timed yet: an empty state in the list's place. Its tab shows while Settings → Pages → Apps is on.
-
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::Instant;
@@ -97,13 +93,22 @@ impl AppsPage {
 
     /// The apps of the period shown, the time so far counted in, most used first.
     pub fn shown(&self, now: Instant) -> Vec<isle_core::app_usage::AppTotal> {
+        self.of(self.period, now)
+    }
+
+    /// Today's apps, most used first, the time so far counted in (the Home card's, whatever period the page shows).
+    pub fn today(&self, now: Instant) -> Vec<isle_core::app_usage::AppTotal> {
+        self.of(Period::Today, now)
+    }
+
+    fn of(&self, period: Period, now: Instant) -> Vec<isle_core::app_usage::AppTotal> {
         let live = self.live.as_ref().map(|(app, since)| {
             (
                 app,
                 now.saturating_duration_since(*since).as_millis() as i64,
             )
         });
-        apps::with_live(self.stats.period(self.period), live)
+        apps::with_live(self.stats.period(period), live)
     }
 
     /// Another period: the list from its top.
@@ -347,7 +352,7 @@ impl AppsPage {
 fn draw_empty(cx: &Cx, view: Rect, glass: &Glass) {
     let (Some(title), Some(hint)) = (
         cx.line("No usage yet", Style::Title),
-        cx.line("Time in the app in front shows up here", Style::Hint),
+        cx.line("Use an app for a minute and it shows up here", Style::Hint),
     ) else {
         return;
     };
@@ -448,27 +453,7 @@ impl Glass {
             };
             cx.pill(rect, radius, cx.white(fill));
         } else {
-            let _ = paint::gradient_pill(
-                cx.context,
-                [rect.x, rect.y, rect.w, rect.h],
-                radius,
-                cx.rgba(
-                    [
-                        0x4a as f64 / 255.0,
-                        0x4a as f64 / 255.0,
-                        0x4d as f64 / 255.0,
-                    ],
-                    1.0,
-                ),
-                cx.rgba(
-                    [
-                        0x3a as f64 / 255.0,
-                        0x3a as f64 / 255.0,
-                        0x3c as f64 / 255.0,
-                    ],
-                    1.0,
-                ),
-            );
+            cx.chip(rect, radius);
         }
     }
 

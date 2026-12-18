@@ -6,6 +6,244 @@ All notable changes to Isle are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.8.6] - 2026-12-15
+
+Windows 10 joins Windows 11, hover opens the island every time on Windows, and the small tab opens in one move. On
+GNOME, events on connected calendars (Google and others) can be deleted from Isle, and editing them saves again; the
+island no longer keeps the bar's black band while the bar is away, and GNOME Shell carries lighter shaders.
+
+### Added
+
+- **Windows 10:** Isle installs and runs on Windows 10 (version 2004 or newer) as well as Windows 11.
+- **Home:** ticking a reminder on the Home card draws a line through it before it leaves, as on the Reminders page
+  (GNOME and Windows).
+- **GNOME: delete events from connected calendars.** Events on a calendar you can write to (Google and others in
+  Online Accounts) get a trash button; a confirmation names the event and its calendar, and the event is removed
+  from that calendar. Repeating events and calendars that only read keep theirs. Thanks to @hamzaabika. (#134)
+- **Calendar:** the Time row first suggests now to the next whole hour (00:26 – 01:00, the end kept within the day)
+  instead of 9:00 to 10:00, so a new event isn't set in the past by mistake; a Start typed with no End after it gets
+  the next whole hour as its End. Times come only from the Time row: the field is the event's title
+  as typed ("New event"), no longer read for a time, and wraps to two lines at most. While a time is being set the page
+  widens once so the Time button, Start and End and the title show whole, holds that width while times are typed,
+  and returns after Add (GNOME and Windows).
+- **Devices page:** each Bluetooth device's battery shows as a small battery with its percentage inside, red at 20% or
+  less (GNOME and Windows). (#135)
+- **Windows:** Settings > Assistant explains the three AIs that work with Isle (Claude Code, Codex, Antigravity), how
+  to install each, and that answers use your own plan with that AI.
+
+### Fixed
+
+- **Windows:** hovering the island opens it every time. A pointer that came in beside the island while it was
+  closing, then moved onto it, was never counted as arriving (also when the island shrank away from a pointer at
+  rest), so only a click opened it until the pointer went well away and came back.
+- **Windows:** the Music page's seek bar and the volume slider follow the pointer while dragged.
+- **Windows: the island follows the player Windows is playing** (#136). Isle never recognised Windows' own choice of
+  player, so it could stay on a paused one (Media Player, a browser tab) while another (Sonora, say) played. Every
+  player in Windows' media controls shows: apps, browser tabs, third-party players.
+- **Calendar:** the Start and End fields show "HH:MM" and "Optional" whole; a long event title in the day's list
+  takes up to two lines, "…" only at the end of the second, its time whole on the right; the Time row is compact; after
+  Add the list shows the new event starting on a whole row; a Time error clears as soon as the times are fixed; a
+  full title takes nothing more until it is shortened (GNOME and Windows).
+- **Music:** the song's elapsed and remaining times show the player's own second: whole seconds gone and to go, never
+  "−0:00" while the song still plays, never past its length, and turning with the player's second (GNOME and
+  Windows).
+- **Windows:** changing Black or Glass, or the glass slider, in Settings tones the glass at once, as a fresh start
+  does.
+- **Windows:** winget installs Isle on Windows 10 version 2004 and newer, as the setup does.
+- **Small tab:** resting the pointer on the small tab opens the island in one move, without stopping at its closed
+  shape, after a tenth of a second, so a pointer only passing along the top edge doesn't open it (GNOME and Windows).
+- **GNOME: editing an event on a connected calendar saves.** On Google's and other CalDAV calendars the calendar
+  service handed the event back wrapped in its calendar, and refused it so wrapped: every edit from the pencil failed
+  with "couldn't save". Isle now sends the event alone. A calendar that doesn't answer (its account needing a sign-in)
+  says so, and the form's errors show whole.
+- **GNOME:** with Taller page and Only as tall as needed, the Notifications page is never shorter than the other pages,
+  so a single notification is never cut at the island's bottom; cards that came or went while it was hidden are
+  measured again as it shows.
+- **GNOME: no black block above the island while the top bar is away.** With a black top bar, the island kept the
+  bar's black band above it with no bar there: over a full-screen app (an alert, the open island, a push at the top
+  edge) and while another extension hides the bar (Hide Top Bar). It now hangs from the screen's top edge, as on a
+  display without the bar, until the bar is back. Thanks to @alvaroauth. (#131)
+
+### Changed
+
+- **GNOME:** the glow and the mask over a moving page no longer carry the split pill's outline, which only the
+  island's own shape draws: the same pixels from smaller shaders, and less memory in GNOME Shell.
+- **Windows:** Glass over bright windows is toned as GNOME's glass is, so white text stays readable; on Windows 10,
+  where Windows blurs nothing behind a shaped window, Glass is smoked, see-through glass.
+- **Windows:** the AI Assistant switch is off until Isle finds Claude Code, Codex or Antigravity, and on once it
+  does. Its page and settings stay.
+
+## [1.8.5] - 2026-12-14
+
+A fix release. On GNOME the open island no longer squeezes beside a top bar that another extension makes wide, and
+every page was checked on every display size, scale and Text Size, with Icon-only tabs on and off: what didn't fit is
+fixed. On Windows the Calendar page is never cut at its bottom.
+
+### Windows
+
+#### Fixed
+
+- **The Calendar page is never cut at its bottom.** With the assistant and the Taller Notifications page off, opening an
+  event's time row or edit form grew the island past its window and cut its bottom flat. The window now leaves room
+  for the Calendar at its tallest.
+- The island's window is never wider than the display when Home fills it at some scales and Text sizes.
+
+### GNOME
+
+#### Fixed
+
+- **The open island no longer squeezes beside a wide top bar.** With another extension filling one side of the bar (a
+  taskbar, many indicators), the island opened as narrow as the room left between them, its tabs over the clock and
+  Home's cards stacked. Where it doesn't fit beside the bar's items, it opens over them again. (#130)
+- **The open island doesn't grow again as it opens beside a wide bar**, and doesn't push the bar's items aside.
+- **On a 200% display** the open tab's name, the song title in the closed island and a ticked reminder's strike-through
+  are measured at the display's own scale: no "Calend…", no empty room after a song, no strike past the text.
+- **Notifications: no half card at the bottom.** The list snaps to whole cards again after the island gets narrower
+  (Icon-only tabs, a wide top bar), at 200%, and when a long notification came while the island was closed.
+- The assistant's chat header buttons are 8 px apart, as other button rows are.
+- **No alert over a full-screen app on another display.** With the island on every display, an alert on one display
+  also showed on the copy over a full-screen app on another, over the app's top edge, though alerts over full-screen
+  apps were off. The copy there now waits, as the island does.
+
+## [1.8.4] - 2026-12-13
+
+Isle opens on Home: a row of compact cards for the pages you pick, the same on GNOME and Windows. Calendar events can
+be edited and alert before they start, the clock can show seconds, the tabs can show their icons alone, and a
+full-screen app keeps the top of the screen for its own toolbar. On GNOME the island no longer stalls a frame as the
+assistant opens or a field takes the keyboard, and the System page glides; on Windows your own Calendar events can be
+edited, and the Notifications page grows taller.
+
+### Both platforms
+
+#### Added
+
+- **Home.** The island opens on Home, its first tab: the cards you pick in Settings → Pages → Home (Notifications,
+  Timer, Reminders and Calendar at first), in one row edge to edge, wrapping into balanced rows only on a display too
+  narrow for them. A card shows while its tab is on; its buttons (play, the timer's start, a reminder's tick) work
+  right on the card. Music shows only with a track, Shelf has no card, Calendar shows the month (a date opens the
+  Calendar page) and the Timer its ring with Pause and Stop under it. Pick fewer for a cleaner island. The cards are
+  compact (a regular card 152–168 px, Calendar 164–176, Music 224–256): with its own four cards the island is 744 px
+  wide, and all nine fit one row on a 1920 px display.
+- **Seconds in the clock**: Settings → Clock → Seconds: As system (the default, as the desktop's own clock), Show or
+  Hide. (#114)
+- **Icon-only tabs** (off by default; Settings → Island → Look on GNOME, Settings → Look on Windows): no tab shows its
+  name (the open tab keeps its pill, around its icon alone), so the island stays slimmer with many pages on.
+- **Split pills** (off by default, the pill shape only): the first activity and the clock keep one pill, and the next
+  one or two activities (a call, the music, the timer) each get a round pill of their own, parting from the first as
+  the island settles.
+- **Capture button** (off by default): a button in the open island's header that opens the system screenshot tool.
+- **Calendar events alert before and as they start.** Settings → Alerts → Minutes before an event, 0 to 60 (5 by
+  default, 0 for the start only). (#113)
+- **Esc closes the open island**, however it was opened. Pointing at the top edge above a pill opens it.
+
+#### Fixed
+
+- **A full-screen app keeps the top of the screen.** With Reveal in full screen on, Isle took the top edge, so an app's
+  own toolbar there (a virtual machine's, a remote desktop's) never showed and the island came up instead. Now the
+  app gets the edge, and pushing the pointer up against it over the island's place brings the island. (#128, #129)
+
+#### Changed
+
+- **New icons.** The island's icons are now [Hairline Icons](https://hairlineui.com/icons) (MIT), the same on GNOME
+  and Windows; Shelf, Calendar, the assistant's sparkle and the AI logos keep Isle's own.
+- **The closed island counts down.** A timer running on its own shows the minutes left beside its ring.
+- **Taller page is on by default** (new on Windows, with its Only as tall as needed switch): the Notifications page
+  shows up to three more rows; a longer list ends on a whole notification, the island 20 px below it.
+- **A new song's alert shows that song's cover.** It waits a moment for the cover, fades it in if it comes later,
+  never shows the last song's, and keeps at least 300 px of width for a short title.
+- **Home's Music card shows its cover clean** under a thin, even shade; its words and buttons carry a soft shadow.
+- **Sliders are white on Glass too**, as on Black: the seekbar and the volume no longer take the system's accent, which
+  stays on answers (Allow, Join) and toggles that are on.
+- **Tidier spacing everywhere.** Text in fields sits 10 px in, labels line up with their fields, controls keep 8 px
+  apart and texts in a row 12 px; in the closed island no text or thin sign comes within 6 px of an end. Long text
+  ends after a whole word. The Usage page starts at the top.
+- **Clearer Calendar adding.** The field says what to type ("New event · “Lunch 12:30”"), the Time row has Start and
+  End and an All day toggle with a tick, All day and Add stay dimmed until there is a title, and an empty day,
+  Reminders and Apps say what to do next. The Calendar is as wide as the other pages unless its words need more.
+
+### Windows
+
+#### Added
+
+- **Calendar events of your own can be edited and timed.** Add an event with the Time row (start, end or All day) or
+  as a line, edit it with the pencil on its row, and open Windows' Email & accounts with **Accounts**. The page grows
+  while the Time row or the edit form is open, so no event is cut off. (#111, #112)
+- **Small tab** (Settings → Behaviour): with Auto-hide, the island can rest as a small tab at the top.
+
+#### Changed
+
+- Window actions check their result, update checks explain GitHub's rate limits, and the first focus session says once
+  that Windows' own banners can still show.
+- The island's window is only as wide as Home can grow, not the whole display.
+- The installer carries the licence notices of the icons and avatars `isle.exe` is drawn with.
+
+### GNOME
+
+#### Added
+
+- **Edit calendar events.** The pencil on an event's row edits an Isle event or a non-repeating event on a calendar
+  you can write to; **Time** sets a start and end (HH:MM) or All day; **Accounts** opens Online Accounts. Events Isle
+  adds to an account carry a reminder, at the start when the lead is 0, so a phone reminds too. The page grows while
+  the time editor is open, so no event is cut off. Thanks to @hamzaabika. (#127, #111, #112, #113)
+- **Paste images into the assistant** (Ctrl+V) for Claude, Codex and opencode, with thumbnails; nothing is sent until
+  you send. Thanks to @AlphaBeast97. (#110, #109)
+- **Clipboard while you share the screen.** Settings → Pages → Clipboard → Hide clipboard history while sharing (on by
+  default); off, the history stays in the island while the screen is shared or recorded. Thanks to @AlphaBeast97.
+  (#122, #119)
+- **The island stays in a top bar shown over a full-screen app.** (#83, #116)
+- **Rest as a small tab** (Settings → Island → Behaviour → Rest as) for Auto-hide.
+
+#### Fixed
+
+- **The island's height after logging in.** In a session that starts on the desktop instead of in the overview (an
+  option of Dash to Dock, Just Perfection and Simple Taskbar), the closed island could come up about 100 px tall and
+  stay so. Thanks to @alvaroauth. (#126)
+- The Calendar header follows the local date, and an event's alert comes again as it starts. (#113)
+- Notifications fade at the bottom of the list as at the top, and unlocking no longer announces the song that was
+  already playing. (#94)
+- Home's Reminders and Notifications cards no longer list one row where two fit after a Size change.
+- **No stall as the assistant opens or a field takes the keyboard.** Taking the keyboard restyled the whole island,
+  every page in it: up to 300 ms in one frame with Home open, and the next page switch paid again. Now under 1 ms.
+
+#### Changed
+
+- **The System page settles instead of jumping.** Its bars glide to each reading and take their colour as they cross
+  into it, each value leads with its figure (the temperature amber from 80°C, red from 95°C), and Settings → Pages →
+  System → Network graph (off by default) draws download and upload as a stepped graph with a 64 KiB/s floor beside
+  the speeds. Thanks to @AlphaBeast97. (#124)
+- ureq 3.6.0. (#118)
+
+### Performance
+
+As light as 1.8.3 at rest on both systems, with no leak; Home costs a little while it is open. GNOME: the same headless
+GNOME 50 session, 1.8.3 and this version in turn (three 1.8.3 runs, two of this version, the last on the finished
+build). Windows: Windows 11 in a
+virtual machine without a GPU, one run each.
+
+| GNOME | 1.8.3 | This version |
+|---|---|---|
+| At rest: GNOME Shell CPU a minute; isled wakeups and CPU a minute | 97–123 ms; 0, 0 ms | 93–106 ms; 0, 0 ms |
+| Opening the island (on Music in 1.8.3, on Home now): CPU, slowest frame | 83–120 ms, 1.9–3.6 ms | 110–115 ms, 2.8–3.2 ms |
+| Closing the island: CPU, slowest frame | 77–80 ms, 1.7–2.0 ms | 82 ms, 2.1 ms |
+| First lyrics after a new song: CPU, slowest update | 177–200 ms, 15–18 ms | 145 ms, 13 ms |
+| Frames missed in 66 openings, closings and page switches; lost to a slow frame | 17–18; 0 | 12; 0 |
+| 50 more openings and closings: actors left behind | 0 | 0 |
+| isled memory, and after 100 openings | 9.8–9.9 MB, 9.4–9.5 MB | 10.4–10.5 MB, 10.0–10.1 MB |
+| Home open and idle for 10 s: frames | – | 0–2 |
+
+isled's extra half megabyte is the code of the new calendar editing and assistant images; it does not grow. Switching
+to the Calendar page cost 90 ms against 53–58 ms in that run, before its width was measured only when its words
+change and its events were rebuilt only when they change (a switch's own work went from 2.7 ms to 0.35 ms for the
+width alone).
+
+| Windows | 1.8.3 | This version |
+|---|---|---|
+| `isle.exe` | 3.77 MB | 3.91 MB |
+| At rest, closed, after a minute: private memory, working set, CPU | 15.4 MB, 10.8 MB, 0.10% | 15.4 MB, 10.8 MB, 0.08% |
+| Frames drawn in a minute at rest | 1 | 1 |
+| Opening the island (on Music in 1.8.3, on Home now): frames, median and slowest drawing | 30, 1.2 ms, 8.1 ms | 33, 1.5 ms, 12.1 ms |
+| Private memory while open; after 20 openings and closings | 33.5 MB; 19.5 MB | 37.3 MB; 20.1 MB |
+
 ## [1.8.3] - 2026-12-09
 
 Isle is lighter on both systems. On GNOME it gets a System page and OpenCode and Qwen Code quotas, stays on through
@@ -2508,7 +2746,10 @@ The first release.
   dark, vivid ones bright.
 - Text is at least 12 px throughout.
 
-[Unreleased]: https://github.com/zickrian/isle/compare/v1.8.3...HEAD
+[Unreleased]: https://github.com/zickrian/isle/compare/v1.8.6...HEAD
+[1.8.6]: https://github.com/zickrian/isle/compare/v1.8.5...v1.8.6
+[1.8.5]: https://github.com/zickrian/isle/compare/v1.8.4...v1.8.5
+[1.8.4]: https://github.com/zickrian/isle/compare/v1.8.3...v1.8.4
 [1.8.3]: https://github.com/zickrian/isle/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/zickrian/isle/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/zickrian/isle/compare/v1.8.0...v1.8.1

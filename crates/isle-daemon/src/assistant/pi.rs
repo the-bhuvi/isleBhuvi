@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Pi (`pi`) in JSON print mode, with the user's own sign-ins and providers: one run per turn, resumed, with no
-//! tools, extensions, skills or context files of the user's, its conversations in a folder of Isle's own so they
-//! never mix with the user's. Its words stream as they come (#64).
-
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -104,8 +100,12 @@ impl Pi {
     pub async fn ask(
         &mut self,
         prompt: &str,
+        images: &[PathBuf],
         draft: Option<&UnboundedSender<String>>,
     ) -> anyhow::Result<Answer> {
+        if !images.is_empty() {
+            bail!("Pi does not support pasted images in Isle yet");
+        }
         let mut command = Command::new(&self.program);
         command
             .args(["--mode", "json", "-p"])
@@ -293,9 +293,8 @@ pub async fn models(program: &Path) -> anyhow::Result<Vec<(String, String)>> {
     Ok(listed_models(&listed))
 }
 
-/// The (provider, model) pairs of `pi --list-models`' table: only rows under its header, each `provider model
-/// context max-out thinking images` with the last two yes or no. Anything else (Pi 0.85 prints "No models
-/// available. Use /login…" with none, a warning, a search's "No models matching") is no model.
+/// The (provider, model) pairs of `pi --list-models`' table: only rows under its header, each `provider model context
+/// max-out thinking images` with the last two yes or no. Anything else (Pi 0.85 prints "No models available.
 pub fn listed_models(listed: &str) -> Vec<(String, String)> {
     let mut lines = listed.lines();
     let header = |line: &str| {

@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Antigravity CLI (`agy`) in stream-json print mode: one process per voice session,
-//! started while the user speaks so its start-up is hidden, and one turn per request.
-
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
@@ -78,9 +75,6 @@ pub fn signed_in() -> bool {
 }
 
 // Antigravity's plan usage (Settings → AI Usage → Antigravity, off by default), after @naufalgholib's work (#32).
-// Read with the official agy only, `agy --print /usage`, which since agy 1.1.11 answers from the quota without
-// starting a model turn or spending any of it; an older agy is never asked. usage.rs asks only when the Usage page
-// opens, at most every 30 minutes.
 
 /// `--print /usage` takes at most this long (3 seconds as a rule, more on a slow network); then agy and all it
 /// started are killed.
@@ -506,8 +500,12 @@ impl Agy {
     pub async fn ask(
         &mut self,
         prompt: &str,
+        images: &[PathBuf],
         activity: Option<&UnboundedSender<String>>,
     ) -> anyhow::Result<Answer> {
+        if !images.is_empty() {
+            bail!("Antigravity does not support pasted images in Isle yet");
+        }
         // Only this turn's lines explain this turn's failure.
         self.stderr.lock().unwrap().clear();
         self.turn(prompt, activity).await.map_err(|err| {
@@ -801,7 +799,7 @@ echo '{"status":"SUCCESS","command":{"name":"usage"}}'
         };
         // Give it the moment to quit, as a signed-out agy does.
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-        let err = agy.ask("hi", None).await.unwrap_err();
+        let err = agy.ask("hi", &[], None).await.unwrap_err();
         let failure =
             super::super::brain::explain(super::super::brain::Provider::Agy, &format!("{err:#}"));
         assert!(failure.sign_in, "{err:#}");

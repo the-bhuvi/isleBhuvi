@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The conversation above the assistant's pill (what you said in bubbles, its answers, the commands it ran),
-// and the card that asks before a command that changes the system runs.
-
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
@@ -16,7 +14,7 @@ import {copiedText, cutMessage} from './actionRules.js';
 import {BotIcon} from './botIcon.js';
 import {VERTICAL, iconSize, onUiScale, px} from './compat.js';
 import * as Format from './format.js';
-import {icon, iconButton, playMotion, slideBy, wrapLines} from './widgets.js';
+import {Picture, icon, iconButton, playMotion, slideBy, wrapLines} from './widgets.js';
 
 /** The little face beside its answers, in CSS pixels (see `px`). */
 const FACE_SIZE = 18;
@@ -41,15 +39,14 @@ const STATUS = {
 const label = (text, styleClass, params = {}) => new St.Label({text, style_class: styleClass, ...params});
 
 /** Only the newest messages are made: about this much of them (CSS px, twice the most the conversation shows), and
- * as much again each time it is scrolled to within EARLIER_WITHIN of the top. Measured at the conversation's width,
- * or DEFAULT_WIDTH before it was first. */
+ * as much again each time it is scrolled to within EARLIER_WITHIN of the top. */
 const MADE_HEIGHT = 900;
 const EARLIER_WITHIN = 300;
 const DEFAULT_WIDTH = 600;
 /** Whether two messages read the same: the conversation sent again by isled, its rows still right. */
 function sameMessage(a, b) {
     return a.role === b.role && a.text === b.text && a.at === b.at && a.status === b.status && a.command === b.command &&
-        a.spoken === b.spoken;
+        a.spoken === b.spoken && (a.thumbs ?? []).join('\0') === (b.thumbs ?? []).join('\0');
 }
 
 /** How long (ms) "Copied" shows in place of the conversation's title. */
@@ -73,9 +70,8 @@ function copy(text) {
     St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
 }
 
-// Selectable text that copies a settled selection, as a terminal does; `settled` follows every press so the keys
-// go back to the field. Watched through the selection, as GNOME 49+ gives text no button events of its own. `rest`:
-// what a cut message leaves out, copied with a selection that reaches its "…" (see `copiedText`).
+// Selectable text that copies a settled selection, as a terminal does; `settled` follows every press so the keys go
+// back to the field. Watched through the selection, as GNOME 49+ gives text no button events of its own.
 function copyable(actor, copied, settled, rest = '') {
     const text = actor.clutter_text;
     text.set({selectable: true, reactive: true});
@@ -488,9 +484,8 @@ export const CommandCard = GObject.registerClass({
     }
 });
 
-// The conversation so far: your words right, in bubbles (a mic for spoken ones), its answers left, the
-// commands it ran as short lines; + starts a new one. It scrolls, newest at the bottom. Only the newest messages are
-// made and laid out, about twice what shows; older ones are made as it is scrolled up to them.
+// The conversation so far: your words right, in bubbles (a mic for spoken ones), its answers left, the commands it ran
+// as short lines; + starts a new one. It scrolls, newest at the bottom.
 export const ChatView = GObject.registerClass({
     // `settled`: a press on its text is over (a selection copied, or a plain click), so the keys go back.
     Signals: {'new-chat': {}, 'close': {}, 'settled': {}},
@@ -529,9 +524,8 @@ export const ChatView = GObject.registerClass({
         /** The width the rows were last measured at (see `naturalHeight`). */
         this._width = 0;
         this.connect('destroy', () => this._copiedTimer && GLib.source_remove(this._copiedTimer));
-        // New messages come in at the bottom, and it keeps there. The panel also shrinks as the command
-        // card below it grows: read to its end then, the end stays in sight. Older messages made above, as it is
-        // scrolled up to them, leave what shows where it was.
+        // New messages come in at the bottom, and it keeps there. The panel also shrinks as the command card below it
+        // grows: read to its end then, the end stays in sight.
         const adjustment = this._scroll.vadjustment;
         let last = {value: 0, upper: 0, page: 0};
         const remember = () => (last = {value: adjustment.value, upper: adjustment.upper, page: adjustment.page_size});
@@ -570,9 +564,8 @@ export const ChatView = GObject.registerClass({
     /** The messages: [{role: user | assistant | command, text, spoken, command, status, at (ms)}]. A gap of a
      * while gets the time above it; its answers after yours get its face. */
     setItems(items, {again = false} = {}) {
-        // The rows of the messages the same as before stand as they are: building them anew took a frame or more of
-        // the island's opening, the longer the conversation the more, and an answer added redid them all. `again`
-        // for rows that must be made anew all the same: at another scale, or with another face.
+        // The rows of the messages the same as before stand as they are: building them anew took a frame or more of the
+        // island's opening, the longer the conversation the more, and an answer added redid them all.
         const old = this._items;
         let same = 0;
         const common = again ? 0 : Math.min(items.length, old.length);
@@ -672,11 +665,36 @@ export const ChatView = GObject.registerClass({
     _row(item, withFace) {
         if (item.role === 'user') {
             const bubble = new Bubble({style_class: 'isle-chat-user', x_align: Clutter.ActorAlign.END}, BUBBLE_MAX);
-            const {shown, rest} = cutMessage(item.text ?? '');
-            const text = label(shown, 'isle-chat-user-text', {x_expand: true});
-            copyable(text, () => this._copied(), () => this.emit('settled'), rest);
-            wrapLines(text);
-            bubble.add_child(text);
+            const column = new St.BoxLayout({...VERTICAL, style_class: 'isle-chat-user-body', x_expand: true});
+            if (item.thumbs?.length || item.imageData?.length) {
+                const strip = new St.BoxLayout({style_class: 'isle-chat-images'});
+                // Just sent, before isled saved it: the pasted bytes, until its copy with file paths comes.
+                for (const data of item.imageData ?? []) {
+                    const frame = new St.Widget({style_class: 'isle-chat-image', layout_manager: new Clutter.BinLayout()});
+                    frame.add_child(new St.Icon({gicon: Gio.BytesIcon.new(GLib.Bytes.new(data)),
+                        icon_size: iconSize(96)}));
+                    strip.add_child(frame);
+                }
+                // isled's thumbnails (192×144 at most), never the pictures as sent: a screenshot is megabytes.
+                for (const path of item.thumbs ?? []) {
+                    const frame = new St.Widget({style_class: 'isle-chat-image', layout_manager: new Clutter.BinLayout()});
+                    const picture = new Picture(frame);
+                    picture.size = 'cover';
+                    picture.load(path);
+                    frame.add_child(picture);
+                    strip.add_child(frame);
+                }
+                column.add_child(strip);
+            }
+            const raw = item.text ?? '';
+            if (raw.trim()) {
+                const {shown, rest} = cutMessage(raw);
+                const text = label(shown, 'isle-chat-user-text', {x_expand: true});
+                copyable(text, () => this._copied(), () => this.emit('settled'), rest);
+                wrapLines(text);
+                column.add_child(text);
+            }
+            bubble.add_child(column);
             return bubble;
         }
         if (item.role === 'command') {

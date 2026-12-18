@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! AI plan usage: Claude's, ChatGPT's (as Codex sees it) and Antigravity's limits, read where each CLI's own
-//! /usage or /status reads them, and a warning once as a limit nears. These are isled's rules
-//! (crates/isle-daemon/src/usage.rs, with the plan names of assistant/models.rs and the sign-in of assistant/agy.rs),
-//! copied so Isle for Windows reads, waits, backs off and warns exactly as it does; and the Usage page's own
-//! (gnome-extension/src/pages/usage.js, alerts.js's `usage`). Nothing here asks the network or starts a program: that
-//! is `Io`'s, on Windows win/usage.rs.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -567,9 +560,7 @@ pub fn shell(id: &str, name: &str, plan: String) -> Provider {
     }
 }
 
-// Where each app keeps its sign-in. On Windows as elsewhere they keep their folders in the user's own: Claude Code
-// in %USERPROFILE%\.claude (or CLAUDE_CONFIG_DIR) with its account in .claude.json beside it, Codex in
-// %USERPROFILE%\.codex (CODEX_HOME), agy in %USERPROFILE%\.gemini.
+// Where each app keeps its sign-in.
 
 /// The folders the apps keep their sign-ins in, from the environment (`env`) and the user's own folder (`home`).
 #[derive(Debug, Clone, PartialEq)]
@@ -1077,10 +1068,7 @@ pub fn agy_last_ran(home: &Path) -> Option<i64> {
         .max()
 }
 
-/// Whether agy may be asked for its usage. Signed out, agy opens a Google sign-in in the browser and waits for it,
-/// so it is never asked when the user's own agy never ran here (`last_ran` none: it cannot have signed in), nor
-/// again after it said it is signed out (`refused`: when the user's agy had last run then) until the user's agy ran
-/// since, which is how they sign in.
+/// Whether agy may be asked for its usage.
 pub fn agy_may_ask(last_ran: Option<i64>, refused: Option<i64>) -> bool {
     last_ran.is_some() && last_ran != refused
 }
@@ -1096,8 +1084,7 @@ pub fn agy_signing_in(said: &str) -> bool {
 }
 
 /// What a program said, kept up to KEPT (agy's answer is a few kilobytes; more is noise), and looked at as it comes
-/// with `look` (`agy_signing_in`): only what is new each time, with as much of what came before as the words could
-/// begin in.
+/// with `look` (`agy_signing_in`): only what is new each time.
 pub struct Heard {
     pub text: Vec<u8>,
     tail: Vec<u8>,
@@ -1129,9 +1116,8 @@ impl Heard {
     }
 }
 
-/// Isle's agy home (`isle`) shares the user's sign-in files from their home (`user`), when agy keeps them as files:
-/// as the assistant shares them (`ai::share`), so one renewed on either side is the other's too, and signing out in
-/// their own agy signs Isle's out.
+/// Isle's agy home (`isle`) shares the user's sign-in files from their home (`user`), when agy keeps them as files: as
+/// the assistant shares them (`ai::share`), so one renewed on either side is the other's too.
 pub fn share_agy_sign_in(user: &Path, isle: &Path) {
     for login in AGY_LOGINS {
         crate::ai::share::share(&user.join(login), &isle.join(login));
@@ -1325,9 +1311,7 @@ const fn rgb(hex: u32) -> [f64; 3] {
 }
 
 /// Each AI's own colour, as its mark has it (palette.js's `AI`: Claude's orange and Antigravity's blue from their
-/// logos, OpenAI's green): its plan's bars, and its alerts' ring and badge. Shown as it is on every
-/// look, never lifted towards white as Isle's own signal colours are on glass. One Isle doesn't know, blue
-/// (FALLBACK, palette.js's BLUE).
+/// logos, OpenAI's green): its plan's bars, and its alerts' ring and badge.
 pub fn accent(id: &str) -> [f64; 3] {
     match own(id) {
         "claude" => rgb(0xd97757),
@@ -1437,8 +1421,7 @@ pub fn ordered(providers: &[Provider], wanted: &[String]) -> Vec<Provider> {
 }
 
 /// With every plan on the page, Antigravity's pools as one plan: a limit for each pool, the one most used of its
-/// windows, named short enough for a column ("Gemini 5h", "Claude/GPT wk"); one at a time, each pool keeps its own
-/// card with every window (usage.js's `grouped`).
+/// windows, named short enough for a column ("Gemini 5h", "Claude/GPT wk"); one at a time.
 pub fn grouped(providers: &[Provider]) -> Vec<Provider> {
     let pools: Vec<&Provider> = providers
         .iter()
@@ -1592,11 +1575,65 @@ pub fn alert_subtitle(window: &str, when: Option<&str>) -> String {
     }
 }
 
+/// Each plan's limit most used (id, name, share, and whether it is at `critical`), for the Home card; a plan that
+/// reports no limit is left out.
+pub fn most_used(providers: &[Provider], critical: f64) -> Vec<(String, String, f64, bool)> {
+    providers
+        .iter()
+        .filter_map(|provider| {
+            let most = provider
+                .windows
+                .iter()
+                .map(|window| window.percent)
+                .max_by(f64::total_cmp)?;
+            let (shown, _) = level(most, critical, critical);
+            Some((
+                provider.id.clone(),
+                provider.name.clone(),
+                most,
+                f64::from(shown) >= critical,
+            ))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn home_shows_each_plans_limit_most_used() {
+        let plan = |id: &str, shares: &[f64]| Provider {
+            id: id.into(),
+            name: id.to_uppercase(),
+            windows: shares
+                .iter()
+                .map(|&percent| Window {
+                    label: "Session".into(),
+                    percent,
+                    resets_at_ms: 0,
+                })
+                .collect(),
+            ..Provider::default()
+        };
+        let rows = most_used(
+            &[
+                plan("claude", &[12.0, 64.0]),
+                plan("codex", &[]),
+                plan("agy", &[96.0]),
+            ],
+            95.0,
+        );
+        assert_eq!(
+            rows,
+            [
+                ("claude".into(), "CLAUDE".into(), 64.0, false),
+                ("agy".into(), "AGY".into(), 96.0, true)
+            ]
+        );
+    }
 
     #[test]
     fn each_ai_is_shown_in_the_colour_of_its_own_mark() {

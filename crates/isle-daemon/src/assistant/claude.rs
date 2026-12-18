@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Claude Code (`claude`) in stream-json print mode, with the user's own sign-in: one process per
-//! conversation, kept to the web tools, without the user's settings, hooks, memory or MCP servers.
-
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -96,32 +93,35 @@ impl Claude {
     pub async fn ask(
         &mut self,
         prompt: &str,
+        images: &[PathBuf],
         activity: Option<&UnboundedSender<String>>,
         draft: Option<&UnboundedSender<String>>,
     ) -> anyhow::Result<Answer> {
         self.stderr.lock().unwrap().clear();
-        self.turn(prompt, activity, draft).await.map_err(|err| {
-            let stderr = Vec::from(self.stderr.lock().unwrap().clone()).join(" | ");
-            if stderr.is_empty() {
-                err
-            } else {
-                err.context(stderr)
-            }
-        })
+        self.turn(prompt, images, activity, draft)
+            .await
+            .map_err(|err| {
+                let stderr = Vec::from(self.stderr.lock().unwrap().clone()).join(" | ");
+                if stderr.is_empty() {
+                    err
+                } else {
+                    err.context(stderr)
+                }
+            })
     }
 
     /// Sends the prompt and reads events until the result, passing on steps and the draft as they come.
     async fn turn(
         &mut self,
         prompt: &str,
+        images: &[PathBuf],
         activity: Option<&UnboundedSender<String>>,
         draft: Option<&UnboundedSender<String>>,
     ) -> anyhow::Result<Answer> {
         // Claude Code that quit at once (signed out) still left its reason on stdout: read it then.
-        let sent = self
-            .stdin
-            .write_all(shared::message(prompt).as_bytes())
-            .await;
+        let payload =
+            shared::message_with_images(prompt, images).context("could not read attached image")?;
+        let sent = self.stdin.write_all(payload.as_bytes()).await;
         // Its first event and its answer carry the conversation's id; tool results, the bulk, are skipped.
         let words: &[&str] = &EVENTS;
         let mut written = String::new();

@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// App usage: time in each application today, or over the last seven or 30 days, most used first.
-// The extension times focus changes and isled keeps the days (see appUsage.js and AppUsage1).
-
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
@@ -118,7 +115,7 @@ export const AppsPage = GObject.registerClass({
             x_align: Clutter.ActorAlign.CENTER,
         }));
         this._empty.add_child(label('No usage yet', 'isle-empty-title', {x_align: Clutter.ActorAlign.CENTER}));
-        this._empty.add_child(label('Time in the app in front shows up here',
+        this._empty.add_child(label('Use an app for a minute and it shows up here',
             'isle-empty-hint', {x_align: Clutter.ActorAlign.CENTER}));
 
         const column = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true, y_expand: true});

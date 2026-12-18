@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Now playing: cover on the left; title, artist, scrubber and controls beside it.
-// With lyrics on, a wider island with synced lyrics on the right. See docs/product-spec.md, section 5.
-
 import Clutter from 'gi://Clutter';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {CavaSource, cavaInstalled} from '../cava.js';
+import {CavaSource} from '../cava.js';
 import {vividColorOfFile} from '../colors.js';
 import {VERTICAL, iconSize, onUiScale, px, uiScale} from '../compat.js';
 import {EXPANDED_WIDTH, LARGE_WIDTH, PAGE_HEIGHT} from '../expanded.js';
@@ -79,6 +76,33 @@ class LyricsWidthLayout extends Clutter.LayoutManager {
     }
 });
 
+/** How much a cover may be enlarged to fill Home's music card (its 256 px copy, see `smallCover`, on the display's
+ * pixels): past it a banner looks soft. */
+const BANNER_ZOOM = 2.25;
+/** The open page's padding above its contents (`.isle-page`): a card is the page's height less it. */
+const PAGE_TOP = 6;
+
+/** A cover's size, read from its file's header: `[width, height]`, or null. */
+const coverSize = memoByFile(path => {
+    const [format, width, height] = GdkPixbuf.Pixbuf.get_file_info(path);
+    return format && width && height ? [width, height] : null;
+});
+
+/** Whether the cover at `path` fills Home's music card (`large` on Settings' Large) cleanly: its copy enlarged at
+ * most BANNER_ZOOM to cover the card (cropped to fill, as Art draws it). A tall or tiny cover would not. */
+function fillsCard(path, large) {
+    const size = path ? coverSize(path) : null;
+    if (!size)
+        return false;
+    const [width, height] = size;
+    // The copy keeps within 256 px a side, never larger than the cover.
+    const fit = Math.min(1, 256 / Math.max(width, height));
+    const {page} = large ? SIZES.large : SIZES.standard;
+    const [, music] = cardWidths('music', large);
+    const scale = uiScale();
+    return Math.max(music * scale / (width * fit), (page - PAGE_TOP) * scale / (height * fit)) <= BANNER_ZOOM;
+}
+
 /** The music page: the player, with lyrics or volume and outputs as its other modes. */
 export const MediaPage = GObject.registerClass({
     Signals: {
@@ -98,10 +122,7 @@ export const MediaPage = GObject.registerClass({
         this._settings = settings;
         // The seekbar's wave (#78): cava's levels to every scrubber; null puts back the plain line.
         this._cava = new CavaSource(levels => this._scrubbers.forEach(scrubber => (scrubber.levels = levels)));
-        this._waveSetting = settings.connect('changed::seekbar-wave', () => {
-            this._syncWaveLook();
-            this._syncWave();
-        });
+        this._waveSetting = settings.connect('changed::seekbar-wave', () => this._syncWave());
         /** 'player', 'lyrics' or 'audio' (volume and outputs). */
         this._mode = 'player';
         /** The lyrics' pin (#62): the island stays open on them with the pointer away; see `holdsOpen`. */
@@ -130,7 +151,6 @@ export const MediaPage = GObject.registerClass({
         for (const child of [this._player, this._lyricsLayout, this._audioLayout, this._empty])
             this.add_child(child);
         fence(this);
-        this._syncWaveLook();
 
         this.watch(['nowPlaying', 'lyrics'], () => this._update());
         // Left out of the island, it follows the songs again once it is back.
@@ -335,8 +355,7 @@ export const MediaPage = GObject.registerClass({
         this._lyricsBars.add_style_class_name('isle-side-bars');
         texts.add_child(this._lyricsBars);
         // The lyrics' pin, right of the title, small so the title keeps most of the line (it is cut short only just
-        // before it). Off until pressed: the open island covers the top of the windows below it, so it never stays
-        // by itself.
+        // before it).
         this._pin = iconButton('isle-pin', 'isle-button-flat isle-mode-toggle isle-lyrics-pin', () => (this.pinned = !this._pinned),
             {size: 13, accessibleName: 'Keep the lyrics open'});
         this._pin.set({x_expand: false, y_align: Clutter.ActorAlign.CENTER});
@@ -662,9 +681,7 @@ export const MediaPage = GObject.registerClass({
             return;
         const position = Playback.positionMs(nowPlaying);
         const length = Playback.lengthMs(nowPlaying);
-        const elapsed = Format.duration(position);
-        // A minus sign, not a hyphen.
-        const remaining = length > 0 ? `\u2212${Format.duration(length - position)}` : '';
+        const [elapsed, remaining] = Format.songTimes(position, length);
         this._elapsed.forEach(text => (text.text = elapsed));
         this._remaining.forEach(text => (text.text = remaining));
         for (const scrubber of this._scrubbers)
@@ -784,18 +801,6 @@ export const MediaPage = GObject.registerClass({
         if (!restsAt(this._lyricsBars, 'opacity', opacity))
             this._lyricsBars.ease({opacity, duration: 200});
         this._syncWave();
-    }
-
-    /** With the wave on (and cava there to move it), the seekbar is white throughout, as the wave is: also before
-     * cava's first frame and while paused, when it is the plain line, which otherwise takes the accent colour. */
-    _syncWaveLook() {
-        const white = this._settings.get_boolean('seekbar-wave') && cavaInstalled();
-        for (const scrubber of this._scrubbers) {
-            if (white)
-                scrubber.add_style_class_name('isle-slider-white');
-            else
-                scrubber.remove_style_class_name('isle-slider-white');
-        }
     }
 
     /** Cava runs for the seekbar's wave only while Settings want it, the page is open on the player or the lyrics,
