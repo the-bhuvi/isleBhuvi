@@ -27,7 +27,7 @@ const RING_SIZE = 104;
  * the steppers sit midway between the ring and Start as it is before a session (`_centreSteppers`). */
 const CONTROLS_WIDTH = 160;
 /** Shown until isled reports the timer: a fresh 25-minute focus session. */
-const DEFAULT_STATE = {phase: 'idle', running: false, remaining_ms: 25 * 60000, duration_ms: 25 * 60000, today_sessions: 0};
+export const DEFAULT_STATE = {phase: 'idle', running: false, remaining_ms: 25 * 60000, duration_ms: 25 * 60000, today_sessions: 0};
 /** The lengths beside the ring: work and break. "More" shows every one (`LENGTHS`) and the switches. */
 const FRONT_LENGTHS = LENGTHS.slice(0, 2);
 /** ClutterText's room either side of an editable line (its TEXT_PADDING), in device pixels. */

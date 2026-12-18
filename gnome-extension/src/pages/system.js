@@ -26,7 +26,7 @@ const FIRST_GAP_MS = 500;
 const SETTLE_MS = 300;
 
 // A horizontal meter: the fill is `level` (0..1) of its width, amber when loaded and red when nearly full.
-const Meter = GObject.registerClass(
+export const Meter = GObject.registerClass(
 class Meter extends St.Widget {
     _init() {
         super._init({style_class: 'isle-system-track', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
@@ -50,6 +50,10 @@ class Meter extends St.Widget {
             this._fill.remove_style_class_name(this._load);
         this._load = load;
         this._fill.add_style_class_name(load);
+    }
+
+    get value() {
+        return this._level;
     }
 
     vfunc_allocate(box) {
@@ -105,8 +109,12 @@ class SystemRow extends St.BoxLayout {
     }
 });
 
-export const SystemPage = GObject.registerClass(
-class SystemPage extends Page {
+export const SystemPage = GObject.registerClass({
+    Signals: {
+        // A sample arrived (see `reading`).
+        'sampled': {},
+    },
+}, class SystemPage extends Page {
     /** `height` is the expanded island's page height. */
     _init(daemon, settings, {height}) {
         super._init(daemon, {
@@ -223,6 +231,31 @@ class SystemPage extends Page {
             this._syncCollection();
     }
 
+    /** Home page reading for `name` ('cpu' or 'memory'): {share, text}. */
+    reading(name) {
+        const row = this._rows?.[name];
+        if (!this._flags?.[name] || !row)
+            return null;
+        return {share: row.live ? (row._meter?.value ?? 0) : 0, text: row._value?.text ?? '—'};
+    }
+
+    /** Home page is showing this page: keep its meters fresh. */
+    get homeShown() {
+        return this._homeShown;
+    }
+
+    set homeShown(value) {
+        const shown = Boolean(value);
+        if (shown === Boolean(this._homeShown))
+            return;
+        this._homeShown = shown;
+        if (shown) {
+            this._ensureBuilt();
+            this._readSettings();
+        }
+        this._syncCollection();
+    }
+
     onActivate() {
         this._ensureBuilt();
         this._readSettings();
@@ -238,7 +271,7 @@ class SystemPage extends Page {
     _syncCollection() {
         if (this._destroyed)
             return;
-        const wanted = this._enabled && this.active && !this.hidden && this._hasMetrics();
+        const wanted = this._enabled && (this.active || this._homeShown) && !this.hidden && this._hasMetrics();
         if (!wanted) {
             this._stopCollection();
             return;
@@ -372,6 +405,7 @@ class SystemPage extends Page {
 
         this._previous.mono = startedMono;
         this._previous.wall = startedWall;
+        this.emit('sampled');
         this._scheduleNext(startedMono, session, first ? FIRST_GAP_MS : this._interval * 1000);
     }
 

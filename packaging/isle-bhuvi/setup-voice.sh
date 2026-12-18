@@ -29,7 +29,8 @@ VAD_FILE=ggml-silero-v5.1.2.bin
 VAD_SHA=29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf
 
 download() {
-    local url="$1" name="$2" sha="$3" part="$MODELS/$name.part"
+    local url="$1" name="$2" sha="$3"
+    local part="$MODELS/$name.part"
     [ -f "$MODELS/$name" ] && [ "$(sha256sum "$MODELS/$name" | cut -d' ' -f1)" = "$sha" ] && return
     curl -fL --retry 3 -C - -o "$part" "$url" ||
         curl -fL --retry 3 -o "$part" "$url" || fail "could not download $name."

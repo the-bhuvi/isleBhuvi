@@ -30,5 +30,6 @@ export function googleTaskKey(task) {
 }
 
 export function isGoogleTaskVisible(task, showCompleted) {
-    return !task.deleted && (showCompleted || (!task.completed && !task.hidden));
+    // Hidden is Google's clear: hidden tasks are never shown, completed or not.
+    return !task.deleted && !task.hidden && (showCompleted || !task.completed);
 }

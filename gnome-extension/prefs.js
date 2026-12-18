@@ -27,6 +27,20 @@ const POMODORO_INTERFACE = 'io.github.zickrian.isle.Pomodoro1';
 const CLIPBOARD_INTERFACE = 'io.github.zickrian.isle.Clipboard1';
 const AGENTS_INTERFACE = 'io.github.zickrian.isle.Agents1';
 const ASSISTANT_INTERFACE = 'io.github.zickrian.isle.Assistant1';
+const GOOGLE_INTERFACE = 'io.github.zickrian.isle.Google1';
+const GOOGLE_XML = `<node><interface name="${GOOGLE_INTERFACE}">
+    <method name="StartAuthentication"><arg name="client_id" type="s" direction="in"/><arg name="attempt_id" type="s" direction="out"/></method>
+    <method name="ReauthorizeAccount"><arg name="account_id" type="s" direction="in"/><arg name="client_id" type="s" direction="in"/><arg name="attempt_id" type="s" direction="out"/></method>
+    <method name="SetClientSecret"><arg name="secret" type="s" direction="in"/></method>
+    <method name="GetAuthenticationStatus"><arg name="attempt_id" type="s" direction="in"/><arg name="status" type="s" direction="out"/></method>
+    <method name="CancelAuthentication"><arg name="attempt_id" type="s" direction="in"/></method>
+    <method name="SetActiveAccount"><arg name="account_id" type="s" direction="in"/></method>
+    <method name="DisconnectAccount"><arg name="account_id" type="s" direction="in"/></method>
+    <signal name="AuthenticationChanged"><arg name="attempt_id" type="s"/><arg name="status_json" type="s"/></signal>
+    <property name="Accounts" type="s" access="read"/>
+    <property name="ActiveAccountId" type="s" access="read"/>
+    <property name="ClientSecretConfigured" type="b" access="read"/>
+  </interface></node>`;
 
 // Runs in a process of its own when Settings opens, never inside GNOME Shell.
 export default class IslePreferences extends ExtensionPreferences {
@@ -342,7 +356,313 @@ export default class IslePreferences extends ExtensionPreferences {
         page.add(appUsageGroup(settings, window));
         page.add(systemMonitorGroup(settings));
         page.add(worldClocksGroup(settings, window));
+        page.add(this._googleAccountGroup(settings, window));
         return page;
+    }
+
+    _googleAccountGroup(settings, window) {
+        const group = new Adw.PreferencesGroup({
+            title: 'Google Account',
+            description: 'Reminders and Calendar share one Google account. Configure the Google Cloud OAuth Desktop Application client ID and secret; Isle keeps the secret in GNOME Keyring and continues to use PKCE.',
+        });
+        const clientRow = new Adw.ActionRow({
+            title: 'OAuth Desktop client ID',
+            subtitle: 'Public client ID ending in .apps.googleusercontent.com',
+        });
+        const clientEntry = new Gtk.Entry({
+            placeholder_text: '...apps.googleusercontent.com',
+            width_chars: 28,
+            hexpand: true,
+            valign: Gtk.Align.CENTER,
+        });
+        settings.bind('google-client-id', clientEntry, 'text', Gio.SettingsBindFlags.DEFAULT);
+        clientRow.add_suffix(clientEntry);
+        group.add(clientRow);
+
+        const secretRow = new Adw.ActionRow({
+            title: 'OAuth client secret',
+            subtitle: 'Required for Desktop OAuth; stored only in GNOME Keyring',
+        });
+        const secretEntry = new Gtk.PasswordEntry({
+            placeholder_text: 'Client secret',
+            width_request: 180,
+            hexpand: true,
+            valign: Gtk.Align.CENTER,
+            show_peek_icon: false,
+        });
+        const saveSecretButton = new Gtk.Button({label: 'Save', valign: Gtk.Align.CENTER});
+        secretRow.add_suffix(secretEntry);
+        secretRow.add_suffix(saveSecretButton);
+        group.add(secretRow);
+
+        const accountRow = new Adw.ComboRow({
+            title: 'Active account',
+            model: Gtk.StringList.new(['No active account']),
+            factory: valueItem(),
+            list_factory: wrappingItems(),
+        });
+        group.add(accountRow);
+        const statusRow = new Adw.ActionRow({title: 'Google connection', subtitle: 'Checking the Isle daemon…'});
+        group.add(statusRow);
+
+        const addRow = new Adw.ActionRow({
+            title: 'Add another account',
+            subtitle: 'Connect an additional Google account',
+        });
+        const addButton = new Gtk.Button({label: 'Connect', valign: Gtk.Align.CENTER});
+        addRow.add_suffix(addButton);
+        group.add(addRow);
+
+        const reauthorizeRow = new Adw.ActionRow({
+            title: 'Reauthorize selected account',
+            subtitle: 'Renew Google permissions without changing its local account or cached data',
+        });
+        const reauthorizeButton = new Gtk.Button({label: 'Reauthorize', valign: Gtk.Align.CENTER});
+        reauthorizeRow.add_suffix(reauthorizeButton);
+        group.add(reauthorizeRow);
+
+        const disconnectRow = new Adw.ActionRow({
+            title: 'Disconnect selected account',
+            subtitle: 'Remove its keyring credential; cached data remains on this device',
+        });
+        const disconnectButton = new Gtk.Button({label: 'Disconnect', valign: Gtk.Align.CENTER});
+        disconnectRow.add_suffix(disconnectButton);
+        group.add(disconnectRow);
+
+        const cancelRow = new Adw.ActionRow({
+            title: 'Google sign-in in progress',
+            subtitle: 'The browser will return to Isle after authorization',
+            visible: false,
+        });
+        const cancelButton = new Gtk.Button({label: 'Cancel', valign: Gtk.Align.CENTER});
+        cancelRow.add_suffix(cancelButton);
+        group.add(cancelRow);
+
+        let proxy = null;
+        let daemonAvailable = false;
+        let accounts = [];
+        let accountIds = [''];
+        let activeId = '';
+        let syncing = false;
+        let clientSecretConfigured = false;
+        let savingSecret = false;
+        let attemptId = null;
+        let authenticationStatus = null;
+        let disposed = false;
+        const clientId = () => settings.get_string('google-client-id').trim();
+        const validClientId = () =>
+            /^[A-Za-z0-9][A-Za-z0-9._-]{7,}\.apps\.googleusercontent\.com$/.test(clientId());
+        const selectedAccount = () => accounts[accountRow.selected - 1] ?? null;
+        const showError = message => {
+            if (disposed)
+                return;
+            statusRow.subtitle = message || 'The Google account operation could not be completed.';
+        };
+        const call = (method, ...args) => new Promise(resolve => {
+            if (!proxy || !daemonAvailable || disposed) {
+                resolve({result: null, error: 'The Isle daemon is unavailable.'});
+                return;
+            }
+            proxy[`${method}Remote`](...args, (result, error) => {
+                if (disposed) {
+                    resolve({result: null, error: null});
+                    return;
+                }
+                resolve({
+                    result: error ? null : result,
+                    error: error ? error.message.replace(/^GDBus\.Error:[\w.]+:\s*/, '') : null,
+                });
+            });
+        });
+        const updateControls = () => {
+            if (disposed)
+                return;
+            const selected = selectedAccount();
+            saveSecretButton.sensitive = Boolean(daemonAvailable && secretEntry.text && !savingSecret);
+            reauthorizeButton.sensitive = Boolean(daemonAvailable && selected && validClientId() &&
+                clientSecretConfigured && !attemptId);
+            disconnectButton.sensitive = Boolean(daemonAvailable && selected && !attemptId);
+            addButton.sensitive = daemonAvailable && validClientId() && clientSecretConfigured && !attemptId;
+            cancelRow.visible = daemonAvailable && Boolean(attemptId);
+            if (!daemonAvailable) {
+                statusRow.subtitle = 'The Isle daemon is unavailable.';
+                return;
+            }
+            if (authenticationStatus?.state === 'pending') {
+                statusRow.subtitle = 'Waiting for Google authorization in your browser…';
+            } else if (authenticationStatus?.state === 'failed' || authenticationStatus?.state === 'cancelled') {
+                statusRow.subtitle = authenticationStatus.message || 'Google authorization did not complete.';
+            } else if (!selected) {
+                statusRow.subtitle = accounts.length ? 'Choose the account shared by Reminders and Calendar.'
+                    : 'No Google account is connected.';
+            } else {
+                statusRow.subtitle = selected.connected
+                    ? `Connected${selected.email ? ` as ${selected.email}` : ''}`
+                    : 'Disconnected; cached data is retained.';
+            }
+        };
+        const clientChanged = clientEntry.connect('changed', updateControls);
+        const refreshProperties = () => {
+            if (disposed)
+                return;
+            if (!proxy || !daemonAvailable) {
+                updateControls();
+                return;
+            }
+            try {
+                accounts = JSON.parse(proxy.Accounts || '[]');
+            } catch {
+                accounts = [];
+                showError('The daemon returned invalid Google account data.');
+            }
+            activeId = proxy.ActiveAccountId || '';
+            clientSecretConfigured = Boolean(proxy.ClientSecretConfigured);
+            secretRow.subtitle = clientSecretConfigured
+                ? 'Configured in GNOME Keyring; the secret is never returned over D-Bus'
+                : 'Required for Desktop OAuth; stored only in GNOME Keyring';
+            accountIds = ['', ...accounts.map(account => account.id)];
+            const labels = ['No active account', ...accounts.map(account =>
+                `${account.email || 'Google account'}${account.connected ? '' : ' · Disconnected'}`)];
+            syncing = true;
+            accountRow.model = Gtk.StringList.new(labels);
+            accountRow.selected = Math.max(0, accountIds.indexOf(activeId));
+            syncing = false;
+            updateControls();
+        };
+        const startAuthentication = async accountId => {
+            if (!validClientId()) {
+                showError('Enter a valid Google OAuth Desktop Application client ID first.');
+                return;
+            }
+            if (!clientSecretConfigured) {
+                showError('Save the Google OAuth Desktop client secret in GNOME Keyring first.');
+                return;
+            }
+            const method = accountId ? 'ReauthorizeAccount' : 'StartAuthentication';
+            const args = accountId ? [accountId, clientId()] : [clientId()];
+            const {result, error} = await call(method, ...args);
+            if (disposed)
+                return;
+            if (error || !result) {
+                showError(error);
+                return;
+            }
+            attemptId = result;
+            authenticationStatus = {state: 'pending'};
+            updateControls();
+        };
+
+        accountRow.connect('notify::selected', async () => {
+            if (syncing)
+                return;
+            const id = accountIds[accountRow.selected] ?? '';
+            const {error} = await call('SetActiveAccount', id);
+            if (error) {
+                showError(error);
+                refreshProperties();
+            }
+        });
+        const secretChanged = secretEntry.connect('changed', updateControls);
+        saveSecretButton.connect('clicked', async () => {
+            if (!secretEntry.text || savingSecret)
+                return;
+            savingSecret = true;
+            updateControls();
+            const {error} = await call('SetClientSecret', secretEntry.text);
+            if (disposed)
+                return;
+            savingSecret = false;
+            if (error) {
+                secretRow.subtitle = error;
+            } else {
+                secretEntry.text = '';
+                clientSecretConfigured = true;
+                secretRow.subtitle = 'Configured in GNOME Keyring; the secret is never returned over D-Bus';
+            }
+            updateControls();
+        });
+        addButton.connect('clicked', () => startAuthentication(null));
+        reauthorizeButton.connect('clicked', () => {
+            const selected = selectedAccount();
+            if (selected)
+                startAuthentication(selected.id);
+        });
+        disconnectButton.connect('clicked', () => {
+            const selected = selectedAccount();
+            if (!selected)
+                return;
+            confirm(window, {
+                heading: 'Disconnect this Google account?',
+                body: 'Its keyring credential will be removed. Cached tasks, events and sync checkpoints will remain.',
+                action: 'Disconnect',
+            }, async () => {
+                const {error} = await call('DisconnectAccount', selected.id);
+                if (error)
+                    showError(error);
+                refreshProperties();
+            });
+        });
+        cancelButton.connect('clicked', async () => {
+            if (!attemptId)
+                return;
+            const {error} = await call('CancelAuthentication', attemptId);
+            if (error)
+                showError(error);
+        });
+        group.connect('destroy', () => {
+            disposed = true;
+            clientEntry.disconnect(clientChanged);
+            secretEntry.disconnect(secretChanged);
+            secretEntry.text = '';
+            proxy?.run_dispose();
+            proxy = null;
+        });
+
+        const GoogleProxy = Gio.DBusProxy.makeProxyWrapper(GOOGLE_XML);
+        new GoogleProxy(Gio.DBus.session, DAEMON, DAEMON_PATH, (instance, error) => {
+            if (disposed) {
+                instance?.run_dispose();
+                return;
+            }
+            if (error) {
+                showError(`Could not connect to the Isle daemon: ${error.message}`);
+                return;
+            }
+            proxy = instance;
+            daemonAvailable = Boolean(proxy.g_name_owner);
+            proxy.connect('g-properties-changed', refreshProperties);
+            proxy.connect('notify::g-name-owner', () => {
+                daemonAvailable = Boolean(proxy.g_name_owner);
+                if (!daemonAvailable) {
+                    attemptId = null;
+                    authenticationStatus = null;
+                    accounts = [];
+                    activeId = '';
+                    accountIds = [''];
+                    syncing = true;
+                    accountRow.model = Gtk.StringList.new(['No active account']);
+                    accountRow.selected = 0;
+                    syncing = false;
+                }
+                refreshProperties();
+            });
+            proxy.connect('g-signal', (_proxy, _sender, signal, parameters) => {
+                if (signal !== 'AuthenticationChanged')
+                    return;
+                try {
+                    const [id, json] = parameters.deep_unpack();
+                    authenticationStatus = JSON.parse(json);
+                    attemptId = authenticationStatus.state === 'pending' ? id : null;
+                    updateControls();
+                    if (authenticationStatus.state === 'connected')
+                        refreshProperties();
+                } catch {
+                    showError('The daemon returned invalid Google authorization status.');
+                }
+            });
+            refreshProperties();
+        });
+        return group;
     }
 
     // What shows in the island on its own: notifications, the system's, music's, the calendar's, calls and agents.

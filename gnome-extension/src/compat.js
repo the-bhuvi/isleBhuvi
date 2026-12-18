@@ -117,8 +117,7 @@ export function cssLength(n) {
 }
 
 /** Calls `apply(uiScale())` now (unless `now` is false) and whenever the display's scale changes, while `actor`
- * lives: before the next frame, once St restyled for the new scale, so what is measured then is right. A new Text
- * Size builds the island anew instead (extension.js). */
+ * lives: before the next frame, once St restyled for the new scale, so what is measured then is right. */
 export function onUiScale(actor, apply, {now = true} = {}) {
     const context = themeContext();
     if (now)

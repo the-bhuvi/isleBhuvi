@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct GoogleData {
     pub accounts: Vec<GoogleAccount>,
+    pub active_account_id: Option<String>,
     #[serde(default)]
     pub calendars: Vec<GoogleCalendar>,
     pub events: Vec<GoogleEvent>,
@@ -45,6 +46,8 @@ pub struct GoogleCalendar {
 #[serde(default)]
 pub struct GoogleAccount {
     pub id: String,
+    /// Stable Google OpenID Connect subject; never exposed over D-Bus.
+    pub google_sub: Option<String>,
     pub email: Option<String>,
     pub connected: bool,
     /// Opaque checkpoints keyed by resource, such as `calendar:<calendar-id>`.
@@ -65,6 +68,7 @@ impl Default for GoogleAccount {
     fn default() -> Self {
         Self {
             id: String::new(),
+            google_sub: None,
             email: None,
             connected: false,
             sync_tokens: HashMap::new(),
@@ -134,6 +138,10 @@ pub struct GoogleTask {
     pub completed_at: Option<String>,
     pub etag: Option<String>,
     pub updated: Option<String>,
+    #[serde(default)]
+    pub parent_id: Option<String>,
+    #[serde(default)]
+    pub position: Option<String>,
 }
 
 #[cfg(test)]
@@ -143,9 +151,11 @@ mod tests {
     #[test]
     fn google_data_round_trips_multiple_accounts_and_sync_tokens() {
         let data = GoogleData {
+            active_account_id: Some("account-a".into()),
             accounts: vec![
                 GoogleAccount {
                     id: "account-a".into(),
+                    google_sub: Some("google-sub-a".into()),
                     email: Some("a@example.com".into()),
                     connected: true,
                     sync_tokens: HashMap::from([("calendar:primary".into(), "token-a".into())]),
@@ -208,6 +218,8 @@ mod tests {
                 completed_at: None,
                 etag: None,
                 updated: None,
+                parent_id: None,
+                position: None,
             }],
         };
 
@@ -226,6 +238,8 @@ mod tests {
             "events":[]
         }"#;
         let restored: GoogleData = serde_json::from_str(json).unwrap();
+        assert_eq!(restored.active_account_id, None);
+        assert_eq!(restored.accounts[0].google_sub, None);
         assert!(restored.accounts[0].task_checkpoints.is_empty());
         assert!(restored.task_lists.is_empty());
         assert!(restored.tasks.is_empty());

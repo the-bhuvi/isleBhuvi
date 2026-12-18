@@ -10,7 +10,8 @@ import * as Playback from './playback.js';
 import {shownText} from './notificationRules.js';
 import {notificationIcon, plainBody} from './notifications.js';
 import * as Theme from './theme.js';
-import {LOW_BATTERY, deviceIcon} from './widgets.js';
+import {deviceIcon} from './widgets.js';
+import {LOW_BATTERY} from './batteryRules.js';
 
 const OSD_DURATION = 1500;
 const STATUS_DURATION = 2600;

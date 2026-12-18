@@ -121,6 +121,20 @@ impl<T: Serialize + DeserializeOwned + Default> Store<T> {
         }
     }
 
+    /// Persists a value before returning and reports serialization or filesystem failures.
+    pub fn save_now_checked(&self, value: &T) -> io::Result<()> {
+        if self.read_only {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "store is read-only because its previous contents could not be loaded",
+            ));
+        }
+        let mut bytes = serde_json::to_vec(value)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        bytes.push(b'\n');
+        self.writer.write_now(bytes)
+    }
+
     /// Hands `value` to the writer; whether a write was already waiting, `None` if not to be saved.
     fn queue(&self, value: &T) -> Option<bool> {
         if self.read_only {
@@ -172,6 +186,12 @@ impl Writer {
         if let Err(err) = write_atomic(&self.path, &bytes) {
             warn!("could not save {}: {err}", self.path.display());
         }
+    }
+
+    fn write_now(&self, bytes: Vec<u8>) -> io::Result<()> {
+        let _writing = lock(&self.writing);
+        lock(&self.pending).take();
+        write_atomic(&self.path, &bytes)
     }
 }
 

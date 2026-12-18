@@ -23,6 +23,14 @@ use crate::store::{data_dir, write_private};
 const NATIVE: &str = "isle-bhuvi-whisper";
 #[cfg(not(feature = "bhuvi"))]
 const NATIVE: &str = "isle-whisper";
+#[cfg(feature = "bhuvi")]
+const SETUP: &str = "isle-bhuvi-setup-voice";
+#[cfg(not(feature = "bhuvi"))]
+const SETUP: &str = "isle-setup-voice";
+#[cfg(feature = "bhuvi")]
+const INSTALL_HINT: &str = "reinstall Isle Bhuvi";
+#[cfg(not(feature = "bhuvi"))]
+const INSTALL_HINT: &str = "install Isle again";
 /// Set, the user picked the GPUs (by their Vulkan numbers) the helper may use.
 const PINNED: &str = "GGML_VK_VISIBLE_DEVICES";
 /// How long `isled --doctor` waits for the helper to say where it runs.
@@ -78,8 +86,8 @@ pub fn report() -> String {
             models.join(", "),
             probe(&native)
         ),
-        Some(_) => "  Speech recognition: no speech model yet (run isle-setup-voice)".to_owned(),
-        None => "  Speech recognition: isle-whisper is missing (install Isle again)".to_owned(),
+        Some(_) => format!("  Speech recognition: no speech model yet (run {SETUP})"),
+        None => format!("  Speech recognition: {NATIVE} is missing ({INSTALL_HINT})"),
     }
 }
 

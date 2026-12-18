@@ -1,6 +1,6 @@
 # Isle Bhuvi
 
-Isle Bhuvi is a separate GNOME extension build of Isle with Google Calendar and Google Tasks integration. It uses UUID `isle-bhuvi@bhuvi.dev`, its own GSettings schema, D-Bus names, daemon and helper executables, and the `isle-bhuvi` data/cache directories.
+Isle Bhuvi is a separate GNOME extension build of Isle with Google Calendar and Google Tasks integration. It uses UUID `isle-bhuvi@bhuvi.dev`, its own GSettings schema, D-Bus names, daemon and helper executables, and the `isle-bhuvi` data/cache directories. All its registered GTypes use the `IsleBhuvi` prefix so they coexist in the same GNOME Shell process as original Isle.
 
 The original Isle UUID, daemon, settings, data, and keyring entries are not used or modified. The shared `isle-whisper` source is built as the distinct `isle-bhuvi-whisper` executable; its model directory is isolated by the daemon's `XDG_DATA_HOME`.
 
@@ -17,6 +17,18 @@ cd isle-bhuvi-<version>-<architecture>-linux
 Run as your regular user, not with `sudo`. The installer places the daemon and helpers in `~/.local/bin`, installs a user systemd/D-Bus service and the GNOME extension, then enables Isle Bhuvi. Installing the `.shell-extension.zip` alone installs only the GNOME Shell frontend; use the full archive for the matching daemon.
 
 If the package reports that the speech helper is missing, its Rust daemon and extension still work, but speech recognition is unavailable. Rebuild on a system with CMake and a C++ compiler, then rerun the package script.
+
+## Share with a friend
+
+Send the friend the full `isle-bhuvi-<version>-<architecture>-linux.tar.gz` archive from `dist/` (for example `dist/isle-bhuvi-1.8.3-x86_64-linux.tar.gz`). They extract it and run `./install.sh` as their regular user:
+
+```sh
+tar -xzf isle-bhuvi-1.8.3-x86_64-linux.tar.gz
+cd isle-bhuvi-1.8.3-x86_64-linux
+./install.sh
+```
+
+The archive is self-contained with the Isle Bhuvi daemon, GNOME extension, shelf helper and (when built on a machine with CMake and a C++ compiler) the `isle-bhuvi-whisper` speech helper. It does not contain the speech model or any Google credentials. After installing, your friend should run `~/.local/bin/isle-bhuvi-setup-voice` to download a speech model and connect their own Google account in Isle Bhuvi’s preferences. The `.shell-extension.zip` alone is only the GNOME Shell frontend; share the tarball unless the friend already has the matching daemon. If the archive was built on a different distribution or architecture, rebuild it from source on a matching machine with `./scripts/package-isle-bhuvi.sh`. If the island does not appear right after installation, log out and back in once so GNOME Shell loads the new extension.
 
 ## Run both extensions independently
 
@@ -47,7 +59,7 @@ On Codex versions older than 0.124, its single `notify` setting can point to onl
 
 ## Update
 
-Download and extract a newer Isle Bhuvi archive, then run its `./install.sh` again. It replaces only Isle Bhuvi's binaries, service files and extension package, preserving its settings, data, cache and credentials.
+Download and extract a newer Isle Bhuvi archive, then run its `./install.sh` again. It replaces only Isle Bhuvi's binaries, service files and extension package, preserving its settings, data, cache and credentials. Log out and back in before enabling the updated extension if its modules were already loaded in the current GNOME Shell session; GJS keeps imported modules cached for that session.
 
 ## Uninstall
 

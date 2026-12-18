@@ -107,6 +107,71 @@ impl TasksApi {
         }
     }
 
+    pub async fn create_task_list(
+        &self,
+        account_id: &str,
+        token: &str,
+        title: &str,
+    ) -> Result<GoogleTaskList, ApiError> {
+        let body = task_list_body(title)?;
+        let response: ApiTaskList = send_json(
+            self.endpoint(&["users", "@me", "lists"])?,
+            token,
+            None,
+            &body,
+            "POST",
+        )
+        .await?;
+        Ok(response.into_list(account_id))
+    }
+
+    pub async fn rename_task_list(
+        &self,
+        account_id: &str,
+        list_id: &str,
+        token: &str,
+        expected_etag: &str,
+        title: &str,
+    ) -> Result<GoogleTaskList, ApiError> {
+        if expected_etag.is_empty() || title.trim().is_empty() || title.chars().count() > 1024 {
+            return Err(ApiError::InvalidInput);
+        }
+        let current: ApiTaskList =
+            get_json(self.endpoint(&["users", "@me", "lists", list_id])?, token).await?;
+        if current.etag.as_deref() != Some(expected_etag) {
+            return Err(ApiError::Conflict);
+        }
+        let body = task_list_body(title)?;
+        let response: ApiTaskList = send_json(
+            self.endpoint(&["users", "@me", "lists", list_id])?,
+            token,
+            Some(expected_etag),
+            &body,
+            "PUT",
+        )
+        .await?;
+        Ok(response.into_list(account_id))
+    }
+
+    pub async fn delete_task_list(
+        &self,
+        list_id: &str,
+        token: &str,
+        expected_etag: &str,
+    ) -> Result<(), ApiError> {
+        let current: ApiTaskList =
+            get_json(self.endpoint(&["users", "@me", "lists", list_id])?, token).await?;
+        if expected_etag.is_empty() || current.etag.as_deref() != Some(expected_etag) {
+            return Err(ApiError::Conflict);
+        }
+        delete(
+            self.endpoint(&["users", "@me", "lists", list_id])?,
+            token,
+            expected_etag,
+        )
+        .await
+    }
+
     /// Fetches a full list on first sync/full reconciliation, or changes since `updated_min_ms`.
     /// Tasks has no sync-token parameter; deleted and hidden tasks are explicitly included.
     pub async fn tasks(
@@ -157,11 +222,41 @@ impl TasksApi {
         title: &str,
         notes: &str,
         due_date: Option<&str>,
+        parent_id: Option<&str>,
     ) -> Result<GoogleTask, ApiError> {
         let body = task_body(Some(title), Some(notes), due_date, None)?;
-        let url = self.endpoint(&["lists", list_id, "tasks"])?;
+        let mut url = self.endpoint(&["lists", list_id, "tasks"])?;
+        if let Some(parent_id) = parent_id {
+            url.query_pairs_mut().append_pair("parent", parent_id);
+        }
         let response: TaskResource = send_json(url, token, None, &body, "POST").await?;
         response.into_task(account_id, list_id)
+    }
+
+    pub async fn move_task(
+        &self,
+        account_id: &str,
+        list_id: &str,
+        task_id: &str,
+        token: &str,
+        parent_id: Option<&str>,
+        previous_id: Option<&str>,
+    ) -> Result<GoogleTask, ApiError> {
+        if parent_id == Some(task_id) || previous_id == Some(task_id) {
+            return Err(ApiError::InvalidInput);
+        }
+        let mut url = self.endpoint(&["lists", list_id, "tasks", task_id, "move"])?;
+        {
+            let mut query = url.query_pairs_mut();
+            if let Some(parent_id) = parent_id {
+                query.append_pair("parent", parent_id);
+            }
+            if let Some(previous_id) = previous_id {
+                query.append_pair("previous", previous_id);
+            }
+        }
+        let task: TaskResource = post_empty_json(url, token).await?;
+        task.into_task(account_id, list_id)
     }
 
     pub async fn update_task(
@@ -303,6 +398,61 @@ fn task_body(
     Ok(Value::Object(body))
 }
 
+fn task_list_body(title: &str) -> Result<Value, ApiError> {
+    let title = title.trim();
+    if title.is_empty() || title.chars().count() > 1024 {
+        return Err(ApiError::InvalidInput);
+    }
+    Ok(serde_json::json!({"title": title}))
+}
+
+async fn delete(url: Url, token: &str, etag: &str) -> Result<(), ApiError> {
+    let url = url.to_string();
+    let token = Zeroizing::new(token.to_owned());
+    let etag = etag.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let authorization = Zeroizing::new(format!("Bearer {}", token.as_str()));
+        let response = ureq::delete(&url)
+            .config()
+            .http_status_as_error(false)
+            .timeout_global(Some(REQUEST_TIMEOUT))
+            .build()
+            .header("Authorization", authorization.as_str())
+            .header("If-Match", &etag)
+            .call()
+            .map_err(|_| ApiError::Network)?;
+        check_status(response.status().as_u16())
+    })
+    .await
+    .map_err(map_join_error)?
+}
+
+async fn post_empty_json<T>(url: Url, token: &str) -> Result<T, ApiError>
+where
+    T: for<'de> Deserialize<'de> + Send + 'static,
+{
+    let url = url.to_string();
+    let token = Zeroizing::new(token.to_owned());
+    tokio::task::spawn_blocking(move || {
+        let authorization = Zeroizing::new(format!("Bearer {}", token.as_str()));
+        let response = ureq::post(&url)
+            .config()
+            .http_status_as_error(false)
+            .timeout_global(Some(REQUEST_TIMEOUT))
+            .build()
+            .header("Authorization", authorization.as_str())
+            .send_empty()
+            .map_err(|_| ApiError::Network)?;
+        check_status(response.status().as_u16())?;
+        response
+            .into_body()
+            .read_json()
+            .map_err(|_| ApiError::InvalidResponse)
+    })
+    .await
+    .map_err(map_join_error)?
+}
+
 async fn get_json<T>(url: Url, token: &str) -> Result<T, ApiError>
 where
     T: for<'de> Deserialize<'de> + Send + 'static,
@@ -351,10 +501,10 @@ where
     let method = method.to_owned();
     tokio::task::spawn_blocking(move || {
         let authorization = Zeroizing::new(format!("Bearer {}", token.as_str()));
-        let mut request = if method == "POST" {
-            ureq::post(&url)
-        } else {
-            ureq::patch(&url)
+        let mut request = match method.as_str() {
+            "POST" => ureq::post(&url),
+            "PUT" => ureq::put(&url),
+            _ => ureq::patch(&url),
         }
         .config()
         .http_status_as_error(false)
@@ -441,6 +591,8 @@ struct TaskResource {
     hidden: Option<bool>,
     etag: Option<String>,
     updated: Option<String>,
+    parent: Option<String>,
+    position: Option<String>,
 }
 
 impl TaskResource {
@@ -473,6 +625,8 @@ impl TaskResource {
             completed_at: self.completed,
             etag: self.etag,
             updated: self.updated,
+            parent_id: self.parent,
+            position: self.position,
         })
     }
 }
@@ -605,7 +759,10 @@ mod tests {
 
     #[tokio::test]
     async fn create_preserves_date_only_due_dates() {
-        let (api, requests) = mock_api(vec![(200, TASK)]);
+        let (api, requests) = mock_api(vec![(
+            200,
+            r#"{"id":"task-1","title":"Read","notes":"Chapter 2","due":"2026-12-10T00:00:00.000Z","status":"needsAction","etag":"etag-1","parent":"parent-1","position":"00000000000000000001"}"#,
+        )]);
         let task = api
             .create_task(
                 "account-a",
@@ -614,17 +771,82 @@ mod tests {
                 " Read ",
                 "Chapter 2",
                 Some("2026-12-10"),
+                Some("parent-1"),
             )
             .await
             .unwrap();
         assert_eq!(task.title, "Read");
         assert_eq!(task.due_date.as_deref(), Some("2026-12-10"));
+        assert_eq!(task.parent_id.as_deref(), Some("parent-1"));
+        assert_eq!(task.position.as_deref(), Some("00000000000000000001"));
         let requests = requests.lock().unwrap();
         assert!(requests[0].starts_with("POST "));
+        assert!(requests[0].contains("parent=parent-1"));
         assert_eq!(
             request_body(&requests[0])["due"],
             "2026-12-10T00:00:00.000Z"
         );
+    }
+
+    #[tokio::test]
+    async fn task_list_crud_uses_google_resources_and_etags() {
+        let (api, requests) = mock_api(vec![
+            (200, r#"{"id":"list-a","title":"Personal","etag":"list-1"}"#),
+            (200, r#"{"id":"list-a","title":"Personal","etag":"list-1"}"#),
+            (200, r#"{"id":"list-a","title":"Work","etag":"list-2"}"#),
+            (200, r#"{"id":"list-a","title":"Work","etag":"list-2"}"#),
+            (204, ""),
+        ]);
+        let created = api
+            .create_task_list("account-a", "access", "Personal")
+            .await
+            .unwrap();
+        assert_eq!(created.title, "Personal");
+        let renamed = api
+            .rename_task_list("account-a", "list-a", "access", "list-1", "Work")
+            .await
+            .unwrap();
+        assert_eq!(renamed.title, "Work");
+        api.delete_task_list("list-a", "access", "list-2")
+            .await
+            .unwrap();
+        let requests = requests.lock().unwrap();
+        assert!(requests[0].starts_with("POST /tasks/v1/users/"));
+        assert_eq!(request_body(&requests[0])["title"], "Personal");
+        assert!(requests[1].starts_with("GET /tasks/v1/users/"));
+        assert!(requests[2].starts_with("PUT /tasks/v1/users/"));
+        assert!(
+            requests[2]
+                .to_ascii_lowercase()
+                .contains("if-match: list-1")
+        );
+        assert!(requests[3].starts_with("GET /tasks/v1/users/"));
+        assert!(requests[4].starts_with("DELETE /tasks/v1/users/"));
+    }
+
+    #[tokio::test]
+    async fn move_task_supports_subtask_parent_and_ordering_query() {
+        let (api, requests) = mock_api(vec![(
+            200,
+            r#"{"id":"task-1","title":"Read","parent":"parent-1","position":"00000000000000000002"}"#,
+        )]);
+        let moved = api
+            .move_task(
+                "account-a",
+                "list-a",
+                "task-1",
+                "access",
+                Some("parent-1"),
+                Some("sibling-1"),
+            )
+            .await
+            .unwrap();
+        assert_eq!(moved.parent_id.as_deref(), Some("parent-1"));
+        assert_eq!(moved.position.as_deref(), Some("00000000000000000002"));
+        let requests = requests.lock().unwrap();
+        assert!(requests[0].starts_with("POST /tasks/v1/lists/list-a/tasks/task-1/move?"));
+        assert!(requests[0].contains("parent=parent-1"));
+        assert!(requests[0].contains("previous=sibling-1"));
     }
 
     #[tokio::test]
@@ -737,6 +959,7 @@ mod tests {
                 "Read",
                 "",
                 Some("2026-02-30"),
+                None,
             )
             .await,
             Err(ApiError::InvalidInput)

@@ -49,8 +49,14 @@ sed -i \
     -e "s|const DAEMON = 'io.github.zickrian.isle.Daemon';|const DAEMON = 'dev.bhuvi.IsleBhuvi.Daemon';|" \
     -e "s|const DAEMON_PATH = '/io/github/zickrian/isle/Daemon';|const DAEMON_PATH = '/dev/bhuvi/IsleBhuvi/Daemon';|" \
     -e "s|label: 'Isle'|label: 'Isle Bhuvi'|" \
-    -e "/updateRows(settings, window, this.metadata/d" \
+    -e '/for (const row of updateRows(settings, window, this.metadata/,/about.add(row);/d' \
     "$EXT/prefs.js"
+sed -i \
+    -e "s|...VERTICAL, spacing: 3|...VERTICAL, style: 'spacing: 3px;'|" \
+    -e "s|style_class: 'isle-reminders-header', spacing: 4|style_class: 'isle-reminders-header', style: 'spacing: 4px;'|" \
+    -e "s|new St.BoxLayout({spacing: 4})|new St.BoxLayout({style: 'spacing: 4px;'})|g" \
+    -e "s|...VERTICAL, spacing: 4, visible: false|...VERTICAL, style: 'spacing: 4px;', visible: false|" \
+    "$EXT/src/pages/tasks.js"
 sed -i \
     -e "s|const BUS_NAME = 'io.github.zickrian.isle.ShelfWindow';|const BUS_NAME = 'dev.bhuvi.IsleBhuvi.ShelfWindow';|" \
     -e "s|const OBJECT_PATH = '/io/github/zickrian/isle/ShelfWindow';|const OBJECT_PATH = '/dev/bhuvi/IsleBhuvi/ShelfWindow';|" \
@@ -76,9 +82,11 @@ sed -i \
     "$EXT/prefs.js"
 sed -i "s|'isle-setup-voice'|'isle-bhuvi-setup-voice'|g; s|isle-setup-voice|isle-bhuvi-setup-voice|g" \
     "$EXT/src/voice.js"
+install -m644 "$ROOT/packaging/isle-bhuvi/gtype.js" "$EXT/src/gtype.js"
+
+python3 "$ROOT/scripts/namespace-isle-bhuvi-gtypes.py" "$EXT"
 
 glib-compile-schemas "$EXT/schemas"
-rm -f "$EXT/schemas/gschemas.compiled"
 ZIP="$OUT/$UUID.shell-extension.zip"
 rm -f "$ZIP"
 (cd "$EXT" && zip -qrX "$ZIP" .)
@@ -102,10 +110,11 @@ install -m644 "$ZIP" "$PACKAGE/$(basename "$ZIP")"
 
 VOICE=0
 if command -v cmake >/dev/null && command -v c++ >/dev/null; then
-    if command -v glslc >/dev/null && pkg-config --exists vulkan; then
+    if command -v glslc >/dev/null && pkg-config --exists vulkan &&
+        printf '#include <vulkan/vulkan.h>\n' | c++ $(pkg-config --cflags vulkan) -x c++ -fsyntax-only - >/dev/null 2>&1; then
         cargo build --release --locked -p isle-whisper
     else
-        echo "Vulkan development files unavailable; building the Isle Bhuvi speech helper for CPU only."
+        echo "Vulkan development headers unavailable; building the Isle Bhuvi speech helper for CPU only."
         cargo build --release --locked -p isle-whisper --no-default-features
     fi
     install -m755 target/release/isle-whisper "$PACKAGE/bin/isle-bhuvi-whisper"

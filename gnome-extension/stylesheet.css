@@ -1280,6 +1280,101 @@
 .isle-devices-dense .isle-device-level { min-width: 32px; font-size: 12px; }
 .isle-devices-scroll { -st-vfade-offset: 16px; }
 
+/* ── Home ─────────────────────────────────────────────── */
+
+/* A card per page with a tab, in the tabs' order (homeRules.js sizes and places them): one step lighter than the
+ * island, the device cards' tone, its 12 px corners concentric with the island's 32 at 20 px in, 10 px inside. */
+.isle-home-card { padding: 10px; border-radius: 12px; background-color: #1c1c1e; transition-duration: 150ms; }
+.isle-home-card:hover { background-color: #242426; }
+.isle-home-card:focus { background-color: #2c2c2e; }
+.isle-home-card-music { padding: 0; }
+.isle-home-content { spacing: 6px; }
+.isle-home-caption { height: 24px; spacing: 6px; }
+.isle-home-caption-icon { margin-top: 1px; }
+.isle-home-caption-label { font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, 0.68); }
+.isle-home-count { font-size: 12px; font-weight: 700; font-feature-settings: "tnum"; }
+.isle-home-count-news { padding: 0 6px; border-radius: 99px; color: #ffffff; background-color: #ff453a; }
+.isle-home-count-reminders { color: #ff9f0a; }
+.isle-home-quiet-box { spacing: 6px; }
+.isle-home-quiet { font-size: 12px; color: rgba(255, 255, 255, 0.55); }
+.isle-home-rows { spacing: 6px; }
+.isle-home-row-title { font-size: 12px; font-weight: 600; color: #ffffff; transition-duration: 200ms; }
+.isle-home-row-title.done { color: rgba(255, 255, 255, 0.38); }
+.isle-home-row-detail { font-size: 11px; color: rgba(255, 255, 255, 0.55); }
+.isle-home-row-figure { font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, 0.75); font-feature-settings: "tnum"; }
+.isle-home-row-figure.critical { color: #ff453a; }
+.isle-home-figure { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; color: #ffffff; font-feature-settings: "tnum"; }
+.isle-home-more { padding-top: 2px; font-size: 11px; color: rgba(255, 255, 255, 0.55); }
+
+/* Music: a cover large enough fills the card (cropped to fill) under a thin, even shade, so its colours show and its
+ * words, times and buttons, each with a soft shadow of its own, read on a bright cover. */
+.isle-home-music { border-radius: 12px; }
+.isle-home-music-shade { border-radius: 12px; background-color: rgba(0, 0, 0, 0.2); }
+.isle-home-music.cover .isle-home-music-artist, .isle-home-music.cover .isle-home-music-album,
+.isle-home-music.cover .isle-home-music-title, .isle-home-music.cover .isle-time {
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.isle-home-music.cover .isle-home-music-transport StIcon { icon-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.isle-home-music .isle-time { color: rgba(255, 255, 255, 0.85); }
+.isle-home-music-player { padding: 10px 10px 8px 10px; }
+.isle-home-music-caption { height: 28px; spacing: 8px; }
+.isle-home-music-artist { font-size: 12px; font-weight: 600; color: #ffffff; }
+.isle-home-music-album { font-size: 11px; color: rgba(255, 255, 255, 0.86); }
+.isle-home-music-title { font-size: 16px; font-weight: 700; letter-spacing: -0.2px; color: #ffffff; }
+.isle-home-music .isle-player-progress { padding-top: 2px; }
+.isle-home-music-transport { spacing: 16px; }
+.isle-home-music .isle-play { padding: 4px; }
+
+/* Timer: the ring (the time in its middle) over its buttons, each named under it; the stack centred in the card. */
+.isle-home-timer { spacing: 8px; }
+.isle-home-timer-time { font-size: 17px; font-weight: 600; letter-spacing: -0.2px; font-feature-settings: "tnum"; }
+.isle-home-timer-controls { spacing: 20px; }
+.isle-home-timer-control { min-width: 40px; spacing: 3px; }
+.isle-home-timer-button { padding: 6px; }
+.isle-home-timer-label { font-size: 10px; font-weight: 500; color: rgba(255, 255, 255, 0.6); }
+
+.isle-home-card-calendar { padding: 10px 10px 7px; }
+.isle-home-card-calendar .isle-home-content { spacing: 0; }
+.isle-home-card-calendar .isle-home-caption { height: 20px; }
+.isle-home-month-title { spacing: 5px; }
+/* Its seven columns share the card's width alike (MonthGrid `fill`); 20 px each at least (22 on Large). */
+.isle-home-card-calendar .isle-cal-weekday, .isle-home-card-calendar .isle-cal-cell { width: 0; min-width: 20px; }
+.isle-page.isle-large .isle-home-card-calendar .isle-cal-weekday, .isle-page.isle-large .isle-home-card-calendar .isle-cal-cell { min-width: 22px; }
+.isle-page.isle-large .isle-home-card-calendar .isle-cal-weekdays { padding-bottom: 5px; }
+.isle-home-card-calendar .isle-cal-grid .isle-cal-dot { width: 2px; height: 2px; border-radius: 1px; }
+.isle-home-card-calendar .isle-cal-day { width: 18px; height: 18px; }
+.isle-home-card-calendar .isle-cal-six-weeks .isle-cal-day { width: 15px; height: 15px; font-size: 10px; }
+.isle-page.isle-large .isle-home-card-calendar .isle-cal-day { width: 22px; height: 22px; }
+
+/* Reminders keep the Reminders page's 18 px ring and orange tick. */
+.isle-home-reminder { min-height: 20px; spacing: 6px; }
+.isle-home-reminder .isle-reminder-check { margin-top: 1px; }
+.isle-home-news { spacing: 6px; }
+.isle-home-news-rows { spacing: 2px; }
+
+.isle-home-usage { spacing: 8px; }
+.isle-home-usage-limit { spacing: 4px; }
+.isle-home-usage-line { spacing: 6px; }
+.isle-home-usage .isle-usage-track, .isle-home-usage .isle-usage-fill { height: 4px; border-radius: 2px; }
+
+.isle-home-system { spacing: 10px; }
+.isle-home-system-meter { spacing: 5px; }
+.isle-home-apps { spacing: 2px; }
+.isle-home-app { spacing: 6px; }
+.isle-home-device { height: 20px; spacing: 6px; }
+
+/* Large: a taller caption line for the larger type, the picture strip as much taller. */
+.isle-page.isle-large .isle-home-caption { height: 27px; }
+.isle-page.isle-large .isle-home-music-caption { height: 32px; }
+.isle-page.isle-large .isle-home-reminder { min-height: 23px; }
+.isle-page.isle-large .isle-home-device { height: 23px; }
+.isle-page.isle-large .isle-home-timer { spacing: 10px; }
+.isle-page.isle-large .isle-home-timer-controls { spacing: 26px; }
+.isle-page.isle-large .isle-home-timer-control { min-width: 48px; spacing: 4px; }
+.isle-page.isle-large .isle-home-timer-button { padding: 8px; }
+.isle-page.isle-large .isle-home-rows { spacing: 10px; }
+.isle-page.isle-large .isle-home-usage { spacing: 14px; }
+.isle-page.isle-large .isle-home-usage-limit, .isle-page.isle-large .isle-home-system-meter { spacing: 7px; }
+
 /* Focused (from the keyboard), a button lights up: no ring around it. */
 .isle-pill:focus, .isle-pill-small:focus, .isle-notification-row:focus, .isle-output-button:focus,
 .isle-cal-today:focus, .isle-cal-month-title:focus, .isle-segment:focus, .isle-usage-dot:focus,
@@ -1502,6 +1597,28 @@
 #isleIsland.isle-translucent .isle-device-card.low .isle-device-connected { color: #ff968d; }
 #isleIsland.isle-glass-dark .isle-device-card { background-color: rgba(255, 255, 255, 0.1); }
 #isleIsland.isle-glass-dark .isle-device-tile { background-color: rgba(255, 255, 255, 0.1); }
+/* Home's cards: a second, lighter layer of the same glass (no blur of their own), with a 1 px hairline inside. */
+#isleIsland.isle-translucent .isle-home-card {
+  padding: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.08);
+}
+#isleIsland.isle-translucent .isle-home-card:hover { background-color: rgba(255, 255, 255, 0.12); }
+#isleIsland.isle-translucent .isle-home-card-music { padding: 0; }
+/* Its words 10 px in, as on every card: 9 inside the hairline. */
+#isleIsland.isle-translucent .isle-home-music-player { padding: 9px 9px 7px 9px; }
+#isleIsland.isle-translucent .isle-home-card-calendar { padding: 9px 9px 6px; }
+#isleIsland.isle-translucent .isle-home-music .isle-time { color: rgba(255, 255, 255, 0.88); }
+#isleIsland.isle-glass-dark .isle-home-card { background-color: rgba(255, 255, 255, 0.1); }
+#isleIsland.isle-glass-dark .isle-home-card:hover { background-color: rgba(255, 255, 255, 0.15); }
+#isleIsland.isle-translucent .isle-home-caption-label,
+#isleIsland.isle-translucent .isle-home-quiet,
+#isleIsland.isle-translucent .isle-home-row-detail,
+#isleIsland.isle-translucent .isle-home-more,
+#isleIsland.isle-translucent .isle-home-timer-label { color: rgba(255, 255, 255, 0.7); }
+#isleIsland.isle-translucent .isle-home-row-figure { color: rgba(255, 255, 255, 0.83); }
+#isleIsland.isle-translucent .isle-home-row-figure.critical { color: #ff968d; }
+#isleIsland.isle-translucent .isle-home-count-reminders { color: #ffb340; }
 #isleIsland.isle-translucent .isle-segment:focus { color: #ffffff; }
 
 /* Icon buttons: no fill until the pointer is on them (first: the buttons below have their own). */

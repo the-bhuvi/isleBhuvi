@@ -22,7 +22,7 @@ const MAX_ACTIONS = 3;
 const BODY_LINES = 3;
 
 /** The app's icon, small beside its row: a colour one as is, a symbolic one on a grey rounded square. */
-function notificationBadge(gicon) {
+export function notificationBadge(gicon) {
     gicon = gicon ? ownIcon(gicon) : icon('dialog-information-symbolic');
     if (!isSymbolic(gicon))
         return new St.Icon({gicon, icon_size: iconSize(20), y_align: Clutter.ActorAlign.CENTER});

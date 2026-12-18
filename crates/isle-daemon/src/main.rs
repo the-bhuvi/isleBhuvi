@@ -195,7 +195,7 @@ async fn run() -> anyhow::Result<()> {
     server.at(OBJECT_PATH, ShareService::default()).await?;
     server.at(OBJECT_PATH, ClipboardService::load()).await?;
     server.at(OBJECT_PATH, CalendarService::load()).await?;
-    server.at(OBJECT_PATH, GoogleService::load()).await?;
+    server.at(OBJECT_PATH, GoogleService::load().await).await?;
     server.at(OBJECT_PATH, RemindersService::load()).await?;
     server.at(OBJECT_PATH, SystemService::default()).await?;
     server.at(OBJECT_PATH, AppUsageService::load()).await?;
@@ -227,6 +227,7 @@ async fn run() -> anyhow::Result<()> {
     let own_data = assistant::Sources {
         todo: todo.clone(),
         calendar,
+        google: server.interface::<_, GoogleService>(OBJECT_PATH).await?,
         reminders: server.interface::<_, RemindersService>(OBJECT_PATH).await?,
     };
 

@@ -16,11 +16,12 @@ test('Google due dates stay date-only and reject invalid calendar dates', () => 
     assert.notEqual(formatGoogleDueDate('2026-12-10', 'en-CA'), '');
 });
 
-test('Google task visibility keeps completed and hidden tasks opt-in', () => {
+test('Google task visibility keeps completed opt-in and hidden tasks hidden', () => {
     const task = {account_id: 'a', task_list_id: 'list', id: '1'};
     assert.equal(isGoogleTaskVisible({...task, completed: false, hidden: false}, false), true);
     assert.equal(isGoogleTaskVisible({...task, completed: true, hidden: false}, false), false);
-    assert.equal(isGoogleTaskVisible({...task, completed: true, hidden: true}, true), true);
+    assert.equal(isGoogleTaskVisible({...task, completed: false, hidden: true}, false), false);
+    assert.equal(isGoogleTaskVisible({...task, completed: true, hidden: true}, true), false);
     assert.equal(isGoogleTaskVisible({...task, deleted: true}, true), false);
 });
 

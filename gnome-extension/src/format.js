@@ -42,6 +42,12 @@ export function clockParts(dateTime = GLib.DateTime.new_now_local(), twelveHour 
     return {time, meridiem};
 }
 
+/** A Date as a GLib.DateTime, to format it the locale's way. */
+export function localDateTime(date) {
+    return GLib.DateTime.new_local(date.getFullYear(), date.getMonth() + 1, date.getDate(),
+        date.getHours(), date.getMinutes(), date.getSeconds());
+}
+
 /** "14:05", or "2:05 PM" with a 12-hour clock: a time of day that stands alone. */
 export function timeOfDay(dateTime) {
     return dateTime.format(uses12Hour() ? '%l:%M %p' : '%H:%M').trim();

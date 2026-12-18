@@ -44,12 +44,11 @@ pub fn apply_task_lists(
         return false;
     }
 
-    let selected: Vec<(String, bool)> = data
+    let selected_id = data
         .task_lists
         .iter()
-        .filter(|list| list.account_id == account_id)
-        .map(|list| (list.id.clone(), list.selected))
-        .collect();
+        .find(|list| list.account_id == account_id && list.selected)
+        .map(|list| list.id.clone());
     let current_ids: Vec<String> = lists.iter().map(|list| list.id.clone()).collect();
     let removed_ids: Vec<String> = data
         .task_lists
@@ -62,10 +61,19 @@ pub fn apply_task_lists(
         .retain(|task| task.account_id != account_id || !removed_ids.contains(&task.task_list_id));
 
     for mut list in lists {
-        if let Some((_, was_selected)) = selected.iter().find(|(id, _)| id == &list.id) {
-            list.selected = *was_selected;
-        }
+        list.selected = selected_id.as_deref() == Some(list.id.as_str());
         data.task_lists.push(list);
+    }
+    if !data
+        .task_lists
+        .iter()
+        .any(|list| list.account_id == account_id && list.selected)
+        && let Some(first) = data
+            .task_lists
+            .iter_mut()
+            .find(|list| list.account_id == account_id)
+    {
+        first.selected = true;
     }
 
     if let Some(account) = data
@@ -173,6 +181,8 @@ mod tests {
             completed_at: None,
             etag: None,
             updated: None,
+            parent_id: None,
+            position: None,
         }
     }
 
@@ -232,15 +242,15 @@ mod tests {
             vec![list("a", "list-a", true), list("a", "list-new", true)],
         ));
         assert!(
-            !data
-                .task_lists
+            data.task_lists
                 .iter()
                 .find(|list| list.id == "list-a")
                 .unwrap()
                 .selected
         );
         assert!(
-            data.task_lists
+            !data
+                .task_lists
                 .iter()
                 .find(|list| list.id == "list-new")
                 .unwrap()
@@ -248,6 +258,28 @@ mod tests {
         );
         assert!(data.tasks.iter().any(|task| task.id == "keep"));
         assert!(!data.tasks.iter().any(|task| task.id == "old"));
+        assert_eq!(
+            data.task_lists
+                .iter()
+                .filter(|list| list.account_id == "a" && list.selected)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn first_synced_list_is_selected_and_later_lists_are_not_all_selected() {
+        let mut data = GoogleData {
+            accounts: vec![account("a")],
+            ..GoogleData::default()
+        };
+        assert!(apply_task_lists(
+            &mut data,
+            "a",
+            vec![list("a", "one", true), list("a", "two", true)],
+        ));
+        assert!(data.task_lists[0].selected);
+        assert!(!data.task_lists[1].selected);
     }
 
     #[test]

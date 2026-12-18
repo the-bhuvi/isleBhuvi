@@ -14,12 +14,12 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {REMINDER_LATE_MS, matchesDesktopCalendarEvent, occurrenceKey, parseReminderId, spanOf, standsInFor} from '../calendarRules.js';
+import {activeGoogleAccount, selectedGoogleEvents, showGoogleConnectAction} from '../googleAccountRules.js';
 import {VERTICAL, iconSize, onUiScale, px} from '../compat.js';
 import * as Format from '../format.js';
-import {icon, iconButton, label, underGear} from '../widgets.js';
+import {icon, iconButton, label, onHover, underGear} from '../widgets.js';
 import * as WorldClocks from '../worldClocks.js';
 import {Page} from './page.js';
-import {onHover} from './tasks.js';
 
 /** The month grid's height, shared by its rows: what the page has under the title and weekdays (39 of its
  * 144 inside); sizes in CSS pixels (see `px`). Five weeks fill it, six take smaller days (`isle-cal-six-weeks`).
@@ -196,7 +196,7 @@ export const CalendarPage = GObject.registerClass({
             this._refresh();
             this._scheduleAlarm();
         });
-        this.watch(['googleAccounts'], () => {
+        this.watch(['googleAccounts', 'googleActiveAccountId', 'googleAuthenticationStatus'], () => {
             this._readGoogleData();
             this._syncGoogleStatus();
             this._refresh();
@@ -438,7 +438,34 @@ export const CalendarPage = GObject.registerClass({
                 this._setPicking(!this._picking);
         });
         column.add_child(this._entry);
-        this._googleStatus = label('', 'isle-cal-google-status', {visible: false});
+        this._googleStatus = new St.BoxLayout({style_class: 'isle-cal-google-status', visible: false});
+        this._googleStatusText = label('', 'isle-cal-google-status-text', {x_expand: true});
+        this._googleStatus.add_child(this._googleStatusText);
+        this._googleConnectButton = new St.Button({
+            label: 'Connect Google Account',
+            style_class: 'isle-cal-accounts',
+            can_focus: true,
+            visible: false,
+            accessible_name: 'Connect Google Account',
+        });
+        this._googleConnectButton.connect('clicked', async () => {
+            const auth = this.daemon.state.googleAuthenticationStatus;
+            if (auth?.state === 'pending') {
+                const {error} = await this.daemon.cancelGoogleAuthentication(auth.attempt_id);
+                if (error)
+                    this._googleStatusText.text = error;
+                return;
+            }
+            const account = activeGoogleAccount(
+                this._googleAccounts, this.daemon.state.googleActiveAccountId);
+            const {result, error} = await this.daemon.startGoogleAuthentication(
+                account && !account.connected ? account.id : null);
+            if (error)
+                this._googleStatusText.text = error;
+            else if (!result)
+                this._googleStatusText.text = 'The Google account manager is unavailable.';
+        });
+        this._googleStatus.add_child(this._googleConnectButton);
         column.add_child(this._googleStatus);
 
         const listArea = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true, y_expand: true});
@@ -645,7 +672,8 @@ export const CalendarPage = GObject.registerClass({
     }
 
     _requestGoogleSync() {
-        if (!this._googleAccounts.some(account => account.connected))
+        const activeId = this.daemon.state.googleActiveAccountId;
+        if (!this._googleAccounts.some(account => account.id === activeId && account.connected))
             return;
         this.daemon.call('google', 'RefreshCalendars');
     }
@@ -658,31 +686,39 @@ export const CalendarPage = GObject.registerClass({
     }
 
     _syncGoogleStatus() {
-        const connected = this._googleAccounts.filter(account => account.connected);
+        const activeId = this.daemon.state.googleActiveAccountId;
+        const account = activeGoogleAccount(this._googleAccounts, activeId);
+        const auth = this.daemon.state.googleAuthenticationStatus;
         let text = '';
-        if (!connected.length && this._googleAccounts.length) {
+        if (auth?.state === 'pending') {
+            text = 'Waiting for Google authorization…';
+        } else if (['failed', 'cancelled'].includes(auth?.state)) {
+            text = auth.message || 'Google authorization did not complete.';
+        } else if (account && !account.connected) {
             text = 'Google disconnected · cached events remain available';
-        } else if (connected.length) {
-            const statuses = this._googleSyncStatus.filter(status =>
-                connected.some(account => account.id === status.account_id));
-            const failure = statuses.find(status =>
-                ['error', 'needs_reauthorization'].includes(status.state) && status.error);
+        } else if (account?.connected) {
+            const status = this._googleSyncStatus.find(item => item.account_id === account.id);
+            const failure = status && ['error', 'needs_reauthorization'].includes(status.state) && status.error
+                ? status : null;
             if (failure) {
                 text = `Google Calendar · ${failure.error}`;
-            } else if (statuses.some(status => status.state === 'syncing')) {
+            } else if (status?.state === 'syncing') {
                 text = 'Syncing Google calendars…';
             }
         }
-        this._googleStatus.text = text;
-        this._googleStatus.visible = Boolean(text);
+        this._googleStatusText.text = text;
+        this._googleConnectButton.visible = showGoogleConnectAction(account, auth);
+        this._googleConnectButton.label = auth?.state === 'pending'
+            ? 'Cancel sign-in' : account ? 'Reconnect Google Account' : 'Connect Google Account';
+        this._googleConnectButton.accessible_name = this._googleConnectButton.label;
+        this._googleStatus.visible = Boolean(text || this._googleConnectButton.visible);
     }
 
     _googleEventsIn(begin, end) {
-        const selected = new Set(this._googleCalendars
-            .filter(calendar => calendar.selected)
-            .map(calendar => `${calendar.account_id}\n${calendar.id}`));
-        return this._googleEvents
-            .filter(event => selected.has(`${event.account_id}\n${event.calendar_id}`) && event.status !== 'cancelled')
+        const activeId = this.daemon.state.googleActiveAccountId;
+        if (!activeId)
+            return [];
+        return selectedGoogleEvents(this._googleEvents, this._googleCalendars, activeId)
             .map(event => {
                 const start = googleDate(event.start, event.all_day);
                 const finish = googleDate(event.end, event.all_day);
@@ -754,9 +790,11 @@ export const CalendarPage = GObject.registerClass({
         return events.sort((a, b) => (b.allDay - a.allDay) || (a.start - b.start));
     }
 
-    /** The days of the month shown that have events, as day numbers. */
-    _busyDays() {
-        const begin = this._month;
+    /** The days of `month` that have events, as day numbers. `month` defaults to the page's shown month. */
+    busyDays(month = this._month) {
+        // Read afresh: Home's card asks before this page's watchers may have run for the change.
+        this._readGoogleData();
+        const begin = month;
         const end = new Date(begin.getFullYear(), begin.getMonth() + 1, 1);
         const busy = new Set();
         for (const event of this._systemEvents(begin, end)) {
@@ -821,7 +859,7 @@ export const CalendarPage = GObject.registerClass({
         this._today = startOfDay(new Date());
         // Redrawn only when what it shows changed: opening the page, or the desktop's calendars
         // answering again with the same events, must not rebuild it while it slides in.
-        const busy = this._busyDays();
+        const busy = this.busyDays();
         const month = JSON.stringify([this._today.getTime(), this._month.getTime(), [...busy]]);
         if (month !== this._shownMonth) {
             this._shownMonth = month;
