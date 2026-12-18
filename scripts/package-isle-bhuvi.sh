@@ -110,8 +110,18 @@ install -m644 "$ZIP" "$PACKAGE/$(basename "$ZIP")"
 
 VOICE=0
 if command -v cmake >/dev/null && command -v c++ >/dev/null; then
-    if command -v glslc >/dev/null && pkg-config --exists vulkan &&
-        printf '#include <vulkan/vulkan.h>\n' | c++ $(pkg-config --cflags vulkan) -x c++ -fsyntax-only - >/dev/null 2>&1; then
+    vulkan_ready=0
+    if command -v glslc >/dev/null && pkg-config --exists vulkan; then
+        vulkan_flags="$(pkg-config --cflags vulkan)"
+        if [ -n "${VULKAN_SDK:-}" ] && [ -f "$VULKAN_SDK/include/vulkan/vulkan.h" ]; then
+            vulkan_flags="-I$VULKAN_SDK/include $vulkan_flags"
+        fi
+        if printf '#include <vulkan/vulkan.h>\n' |
+            c++ $vulkan_flags -x c++ -fsyntax-only - >/dev/null 2>&1; then
+            vulkan_ready=1
+        fi
+    fi
+    if [ "$vulkan_ready" = 1 ]; then
         cargo build --release --locked -p isle-whisper
     else
         echo "Vulkan development headers unavailable; building the Isle Bhuvi speech helper for CPU only."

@@ -290,11 +290,6 @@
       <summary>Pages left out of the island</summary>
       <description>Names of the open island’s pages that have no tab: home, music, notifications, focus, reminders, shelf, calendar. The Apps, Devices, Usage and System pages have their own switches (app-usage, devices-page, usage-enabled, system-enabled).</description>
     </key>
-    <key name="home-cards" type="as">
-      <default>['music', 'notifications', 'focus', 'reminders', 'calendar']</default>
-      <summary>Cards shown on the Home page</summary>
-      <description>Page names, in tab order: music, notifications, focus, reminders, calendar, apps, devices, usage, system. Cards that don't fit on a row go to another row; cards that don't fit at all are left out. Off until turned on in Settings → Pages → Home.</description>
-    </key>
     <key name="page-order" type="as">
       <default>[]</default>
       <summary>The order of the open island’s tabs</summary>
